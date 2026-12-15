@@ -3,6 +3,7 @@ import { addCalendarDays, generateChallengeSchedule } from "../shared/challenge-
 import {
   DEFAULT_CHALLENGE_CONFIG,
   DEFAULT_DURATION_DAYS,
+  DEFAULT_PROGRAMME_START_DATE,
   DEFAULT_REQUIRED_HASHTAGS,
   DEFAULT_TIMEZONE,
   PROGRAMME_NAME,
@@ -11,7 +12,7 @@ import { resolveFirestoreRestTarget, upsertDocument } from "./_firestore-rest";
 
 async function main() {
   const challengeId = process.env.CHALLENGE_ID || "audere-26";
-  const activityStartDate = process.env.CHALLENGE_START_DATE || "2026-04-01";
+  const activityStartDate = process.env.CHALLENGE_START_DATE || DEFAULT_PROGRAMME_START_DATE;
   const durationDays = DEFAULT_DURATION_DAYS;
   const activityEndDate = addCalendarDays(activityStartDate, durationDays - 1);
 

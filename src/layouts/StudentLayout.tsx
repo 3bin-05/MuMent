@@ -58,6 +58,9 @@ export function StudentLayout() {
           </div>
 
           <div className="flex items-center gap-3">
+            <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
+              <Link to="/">Home</Link>
+            </Button>
             <Link
               to="/student/notifications"
               aria-label={`Notifications (${unreadNotificationCount} unread)`}

@@ -257,6 +257,10 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
+export function useOptionalAppAuth(): AuthContextValue | null {
+  return useContext(AuthContext);
+}
+
 export function useAppAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
   if (!ctx) {

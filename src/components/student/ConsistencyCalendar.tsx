@@ -89,19 +89,24 @@ export function ConsistencyCalendar({
               <span className="font-mono text-xs font-bold tabular-nums">D{day.dayNumber}</span>
               <CellIcon status={day.status} />
             </div>
-            <span className="mt-2 block w-full truncate text-[10px] font-medium">
-              {day.status === "missed"
-                ? "Missed"
-                : day.status === "window_open"
-                  ? "Open"
-                  : day.status === "verified"
-                    ? "Verified"
-                    : day.status === "pending_review"
-                      ? "Review"
-                      : day.status === "rejected"
-                        ? "Rejected"
-                        : day.activityDate.slice(5)}
-            </span>
+            <div className="mt-1.5 w-full">
+              <span className="block truncate text-[10px] font-medium opacity-80">
+                {day.activityDate}
+              </span>
+              <span className="block truncate text-[10px] font-semibold">
+                {day.status === "missed"
+                  ? "Missed"
+                  : day.status === "window_open"
+                    ? "Open"
+                    : day.status === "verified"
+                      ? "Verified"
+                      : day.status === "pending_review"
+                        ? "Review"
+                        : day.status === "rejected"
+                          ? "Rejected"
+                          : "Upcoming"}
+              </span>
+            </div>
           </button>
         ))}
       </div>

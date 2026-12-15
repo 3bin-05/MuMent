@@ -17,11 +17,22 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { usePublicChallenge } from "@/hooks/usePublicChallenge";
+import { useOptionalAppAuth } from "@/providers/AuthProvider";
 import { DEFAULT_REQUIRED_HASHTAGS } from "@shared/constants/programme";
 
 export function HomePage() {
   const { data } = usePublicChallenge();
+  const auth = useOptionalAppAuth();
+  const isAuthenticated = auth?.isAuthenticated ?? false;
+  const isAdmin = auth?.isAdmin ?? false;
+  const onboardingCompleted = auth?.onboardingCompleted ?? false;
   const [copied, setCopied] = useState(false);
+
+  const portalPath = isAdmin
+    ? "/admin/dashboard"
+    : onboardingCompleted
+      ? "/student/dashboard"
+      : "/onboarding";
 
   const challenge = data?.challenge;
   const hashtags = challenge?.requiredHashtags ?? [...DEFAULT_REQUIRED_HASHTAGS];
@@ -58,8 +69,8 @@ export function HomePage() {
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <Button asChild size="lg">
-                <Link to="/register">
-                  Join the Challenge
+                <Link to={isAuthenticated ? portalPath : "/register"}>
+                  {isAuthenticated ? "Dashboard" : "Join the Challenge"}
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
               </Button>
@@ -430,9 +441,9 @@ export function HomePage() {
             </div>
             <div className="flex shrink-0 flex-wrap gap-3">
               <Button asChild size="lg">
-                <Link to="/register">
+                <Link to={isAuthenticated ? portalPath : "/register"}>
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                  Register for µMENT
+                  {isAuthenticated ? "Dashboard" : "Register for µMENT"}
                 </Link>
               </Button>
             </div>

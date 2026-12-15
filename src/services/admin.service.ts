@@ -10,10 +10,13 @@ import {
   runTransaction,
   serverTimestamp,
   setDoc,
+  startAfter,
   Timestamp,
   where,
   writeBatch,
+  type DocumentData,
   type Firestore,
+  type QueryDocumentSnapshot,
 } from "firebase/firestore";
 import { findActiveSubmissionDay, generateChallengeSchedule } from "@shared/challenge-time";
 import { evaluateParticipantConsistency } from "@shared/eligibility";
@@ -93,6 +96,30 @@ async function writeAuditEntry(
   });
 }
 
+async function fetchBoundedSubmissions(
+  db: Firestore,
+  maxTotal = 15000
+): Promise<DailySubmissionDoc[]> {
+  const results: DailySubmissionDoc[] = [];
+  let cursor: QueryDocumentSnapshot<DocumentData> | undefined;
+  const pageSize = 5000;
+
+  while (results.length < maxTotal) {
+    const batchLimit = Math.min(pageSize, maxTotal - results.length);
+    const q = cursor
+      ? query(collection(db, "submissions"), startAfter(cursor), limit(batchLimit))
+      : query(collection(db, "submissions"), limit(batchLimit));
+    const snap = await getDocs(q);
+    for (const d of snap.docs) {
+      results.push(mapSubmissionDoc(d.id, d.data() as Record<string, unknown>));
+    }
+    if (snap.docs.length < batchLimit) break;
+    cursor = snap.docs[snap.docs.length - 1];
+  }
+
+  return results;
+}
+
 /**
  * Loads bounded participant aggregates for admin monitoring, consistency, eligibility, and reports.
  */
@@ -107,7 +134,7 @@ export async function fetchAdminParticipantAggregates(
   allSubmissions: DailySubmissionDoc[];
 }> {
   const nowMs = Date.now();
-  const [{ challenge, schedule }, profilesSnap, goalsSnap, subsSnap] = await Promise.all([
+  const [{ challenge, schedule }, profilesSnap, goalsSnap, allSubmissions] = await Promise.all([
     fetchChallengeAndSchedule(db),
     getDocs(
       query(
@@ -117,7 +144,7 @@ export async function fetchAdminParticipantAggregates(
       )
     ),
     getDocs(query(collection(db, "personalGoals"), limit(maxParticipants))),
-    getDocs(query(collection(db, "submissions"), limit(15000))),
+    fetchBoundedSubmissions(db, 15000),
   ]);
 
   const activeWindow = findActiveSubmissionDay(schedule, nowMs);
@@ -126,10 +153,6 @@ export async function fetchAdminParticipantAggregates(
     const g = mapPersonalGoalDoc(gDoc.id, gDoc.data() as Record<string, unknown>);
     goalByEnrollment.set(g.enrollmentId, g);
   }
-
-  const allSubmissions = subsSnap.docs.map((s) =>
-    mapSubmissionDoc(s.id, s.data() as Record<string, unknown>)
-  );
 
   const subsByEnrollment = new Map<string, DailySubmissionDoc[]>();
   for (const sub of allSubmissions) {
@@ -311,7 +334,6 @@ export async function fetchAdminParticipantDetail(db: Firestore, uid: string) {
       query(
         collection(db, "submissions"),
         where("enrollmentId", "==", enrollmentId),
-        orderBy("dayNumber", "asc"),
         limit(35)
       )
     ),
@@ -320,9 +342,9 @@ export async function fetchAdminParticipantDetail(db: Firestore, uid: string) {
   const goal = goalSnap.exists()
     ? mapPersonalGoalDoc(goalSnap.id, goalSnap.data() as Record<string, unknown>)
     : null;
-  const submissions = subsSnap.docs.map((s) =>
-    mapSubmissionDoc(s.id, s.data() as Record<string, unknown>)
-  );
+  const submissions = subsSnap.docs
+    .map((s) => mapSubmissionDoc(s.id, s.data() as Record<string, unknown>))
+    .sort((a, b) => a.dayNumber - b.dayNumber);
 
   const consistency = evaluateParticipantConsistency({
     schedule,
@@ -368,7 +390,6 @@ export async function fetchAdminGoalsQueue(db: Firestore, statusFilter: string) 
       : query(
           collection(db, "personalGoals"),
           where("verificationStatus", "==", statusFilter),
-          orderBy("updatedAt", "asc"),
           limit(100)
         );
 
@@ -379,22 +400,24 @@ export async function fetchAdminGoalsQueue(db: Firestore, statusFilter: string) 
     profileByUid.set(d.id, d.data() as Record<string, unknown>);
   }
 
-  return goalsSnap.docs.map((gDoc) => {
-    const goal = mapPersonalGoalDoc(gDoc.id, gDoc.data() as Record<string, unknown>);
-    const p = profileByUid.get(goal.uid);
-    return {
-      goal,
-      student: {
-        id: goal.uid,
-        fullName: typeof p?.["fullName"] === "string" ? p["fullName"] : null,
-        email: String(p?.["email"] ?? ""),
-        department: typeof p?.["department"] === "string" ? p["department"] : null,
-        division: typeof p?.["division"] === "string" ? p["division"] : null,
-        muId: typeof p?.["muId"] === "string" ? p["muId"] : null,
-        linkedinUrl: typeof p?.["linkedinUrl"] === "string" ? p["linkedinUrl"] : null,
-      },
-    };
-  });
+  return goalsSnap.docs
+    .map((gDoc) => {
+      const goal = mapPersonalGoalDoc(gDoc.id, gDoc.data() as Record<string, unknown>);
+      const p = profileByUid.get(goal.uid);
+      return {
+        goal,
+        student: {
+          id: goal.uid,
+          fullName: typeof p?.["fullName"] === "string" ? p["fullName"] : null,
+          email: String(p?.["email"] ?? ""),
+          department: typeof p?.["department"] === "string" ? p["department"] : null,
+          division: typeof p?.["division"] === "string" ? p["division"] : null,
+          muId: typeof p?.["muId"] === "string" ? p["muId"] : null,
+          linkedinUrl: typeof p?.["linkedinUrl"] === "string" ? p["linkedinUrl"] : null,
+        },
+      };
+    })
+    .sort((a, b) => Date.parse(a.goal.updatedAt) - Date.parse(b.goal.updatedAt));
 }
 
 export async function fetchAdminGoalDetail(db: Firestore, goalId: string) {
@@ -524,7 +547,9 @@ export async function fetchAdminSubmissionsQueue(
   }
 
   const snap = await getDocs(
-    query(collection(db, "submissions"), ...constraints, orderBy("submittedAt", "asc"), limit(150))
+    constraints.length > 0
+      ? query(collection(db, "submissions"), ...constraints, limit(250))
+      : query(collection(db, "submissions"), orderBy("submittedAt", "asc"), limit(150))
   );
   const profilesSnap = await getDocs(query(collection(db, "studentProfiles"), limit(600)));
   const profileByUid = new Map<string, Record<string, unknown>>();
@@ -532,7 +557,10 @@ export async function fetchAdminSubmissionsQueue(
     profileByUid.set(d.id, d.data() as Record<string, unknown>);
   }
 
-  const docs = snap.docs.map((d) => mapSubmissionDoc(d.id, d.data() as Record<string, unknown>));
+  const docs = snap.docs
+    .map((d) => mapSubmissionDoc(d.id, d.data() as Record<string, unknown>))
+    .sort((a, b) => Date.parse(a.submittedAt) - Date.parse(b.submittedAt))
+    .slice(0, 150);
   const urlCounts = new Map<string, number>();
   for (const s of docs) {
     const key = s.linkedinPostUrl.trim().toLowerCase();
@@ -587,8 +615,7 @@ export async function fetchAdminSubmissionDetail(db: Firestore, submissionId: st
         query(
           collection(db, "submissions"),
           where("status", "==", "pending_review"),
-          orderBy("submittedAt", "asc"),
-          limit(5)
+          limit(10)
         )
       ),
       Promise.all(submission.evidenceIds.map((eid) => getDoc(doc(db, "evidence", eid)))),

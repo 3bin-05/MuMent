@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { defaultChallengeSummary } from "@/services/challenge.service";
+import { buildFallbackSchedule, defaultChallengeSummary } from "@/services/challenge.service";
 import type { ChallengeDaySchedule, ChallengeSummary } from "@shared/types/domain";
 
 export interface PublicChallengeResponse {
@@ -16,7 +16,7 @@ export function usePublicChallenge() {
     queryKey: ["public", "challenge", "static"],
     queryFn: async (): Promise<PublicChallengeResponse> => ({
       challenge: defaultChallengeSummary(),
-      schedule: [],
+      schedule: buildFallbackSchedule(),
     }),
     staleTime: Infinity,
   });

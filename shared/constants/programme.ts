@@ -7,6 +7,8 @@ export const INSTITUTION_NAME = "Sree Buddha College of Engineering";
 export const PROGRAMME_NAME = "AUDERE ’26";
 export const DEFAULT_TIMEZONE = "Asia/Kolkata";
 export const DEFAULT_DURATION_DAYS = 30;
+export const DEFAULT_PROGRAMME_START_DATE = "2027-01-04";
+export const DEFAULT_PROGRAMME_END_DATE = "2027-02-02";
 export const POLICY_VERSION = "2026.1";
 
 export const DEFAULT_GOAL_CATEGORIES = [

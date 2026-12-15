@@ -48,7 +48,7 @@ export function PublicLayout() {
             {isAuthenticated ? (
               <Button asChild size="sm">
                 <Link to={portalPath}>
-                  Open Portal
+                  Dashboard
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
               </Button>
@@ -96,7 +96,7 @@ export function PublicLayout() {
                 {isAuthenticated ? (
                   <Button asChild>
                     <Link to={portalPath} onClick={() => setMobileOpen(false)}>
-                      Open Portal
+                      Dashboard
                     </Link>
                   </Button>
                 ) : (
@@ -168,16 +168,26 @@ export function PublicLayout() {
                 Participation
               </h2>
               <ul className="mt-3 space-y-2 text-sm text-[#625B70]">
-                <li>
-                  <Link to="/login" className="hover:text-[#6D28D9]">
-                    Sign In
-                  </Link>
-                </li>
-                <li>
-                  <Link to="/register" className="hover:text-[#6D28D9]">
-                    Student Registration
-                  </Link>
-                </li>
+                {isAuthenticated ? (
+                  <li>
+                    <Link to={portalPath} className="hover:text-[#6D28D9]">
+                      Dashboard
+                    </Link>
+                  </li>
+                ) : (
+                  <>
+                    <li>
+                      <Link to="/login" className="hover:text-[#6D28D9]">
+                        Sign In
+                      </Link>
+                    </li>
+                    <li>
+                      <Link to="/register" className="hover:text-[#6D28D9]">
+                        Student Registration
+                      </Link>
+                    </li>
+                  </>
+                )}
                 <li>
                   <Link to="/status" className="hover:text-[#6D28D9]">
                     Platform Status
