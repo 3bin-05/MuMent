@@ -4,7 +4,6 @@ import {
   getDoc,
   getDocs,
   limit,
-  orderBy,
   query,
   runTransaction,
   serverTimestamp,
@@ -158,14 +157,14 @@ export async function fetchStudentSubmissions(
     collection(db, "submissions"),
     where("uid", "==", uid),
     where("enrollmentId", "==", enrollmentId),
-    orderBy("dayNumber", "desc"),
     limit(35)
   );
   const snap = await getDocs(q);
   // Ignore uncommitted local offline writes when treating records as server-confirmed
   return snap.docs
     .filter((d) => !d.metadata.hasPendingWrites)
-    .map((d) => mapSubmissionDoc(d.id, d.data() as Record<string, unknown>, false));
+    .map((d) => mapSubmissionDoc(d.id, d.data() as Record<string, unknown>, false))
+    .sort((a, b) => b.dayNumber - a.dayNumber);
 }
 
 export async function fetchSubmissionDetail(

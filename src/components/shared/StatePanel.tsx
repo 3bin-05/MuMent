@@ -55,7 +55,9 @@ export function StatePanel({
         <Icon className="h-5 w-5" aria-hidden="true" />
       </div>
       <h2 className="font-heading text-lg font-semibold text-[#181322]">{title}</h2>
-      <p className="mt-1.5 max-w-md text-sm leading-relaxed text-[#625B70]">{description}</p>
+      <p className="mt-1.5 w-full max-w-md break-words [overflow-wrap:anywhere] text-sm leading-relaxed text-[#625B70]">
+        {description}
+      </p>
       {(onRetry || action) && (
         <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
           {onRetry && (

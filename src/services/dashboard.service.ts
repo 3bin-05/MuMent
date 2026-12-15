@@ -88,23 +88,25 @@ export async function fetchStudentNotifications(
       collection(db, "announcements"),
       where("challengeId", "==", PRIMARY_CHALLENGE_ID),
       where("isPublished", "==", true),
-      orderBy("publishedAt", "desc"),
-      limit(10)
+      limit(20)
     )
   );
 
-  const announcements: AnnouncementDoc[] = annSnap.docs.map((d) => {
-    const raw = d.data() as Record<string, unknown>;
-    return {
-      id: d.id,
-      title: String(raw["title"] ?? ""),
-      body: String(raw["body"] ?? ""),
-      priority: (raw["priority"] as AnnouncementDoc["priority"]) ?? "normal",
-      isPublished: raw["isPublished"] === true,
-      publishedAt: raw["publishedAt"] ? toIso(raw["publishedAt"]) : null,
-      createdAt: toIso(raw["createdAt"]),
-    };
-  });
+  const announcements: AnnouncementDoc[] = annSnap.docs
+    .map((d) => {
+      const raw = d.data() as Record<string, unknown>;
+      return {
+        id: d.id,
+        title: String(raw["title"] ?? ""),
+        body: String(raw["body"] ?? ""),
+        priority: (raw["priority"] as AnnouncementDoc["priority"]) ?? "normal",
+        isPublished: raw["isPublished"] === true,
+        publishedAt: raw["publishedAt"] ? toIso(raw["publishedAt"]) : null,
+        createdAt: toIso(raw["createdAt"]),
+      };
+    })
+    .sort((a, b) => Date.parse(b.publishedAt ?? b.createdAt) - Date.parse(a.publishedAt ?? a.createdAt))
+    .slice(0, 10);
 
   return { notifications, announcements };
 }
