@@ -1,0 +1,30 @@
+name: µMENT Automated Database Backup
+
+on:
+  schedule:
+    # Hourly logical snapshot during active challenge (target RPO <= 1 hour)
+    - cron: "0 * * * *"
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    if: ${{ secrets.TURSO_DATABASE_URL != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - name: Export encrypted database snapshot
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: npm run backup:export
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ument-encrypted-backup-${{ github.run_id }}
+          path: backups/
+          retention-days: 30

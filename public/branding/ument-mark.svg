@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 44" fill="none">
+  <rect x="2" y="4" width="36" height="36" rx="9" fill="#6D28D9" />
+  <path
+    d="M12.5 14.5v9.2c0 2.85 2.12 4.88 4.7 4.88 1.81 0 3.3-.9 4.2-2.4v2.12h3.15V14.5h-3.2v8.48c0 1.88-1.18 3.12-2.8 3.12-1.6 0-2.8-1.16-2.8-3.04V14.5h-3.25Zm0 14.05V32.5h3.25v-3.95h-3.25Z"
+    fill="#FFFFFF"
+  />
+  <circle cx="29.5" cy="13.5" r="2.6" fill="#DDD6FE" />
+  <text
+    x="48"
+    y="29"
+    fill="#181322"
+    font-family="Plus Jakarta Sans, Inter, system-ui, sans-serif"
+    font-size="22"
+    font-weight="700"
+    letter-spacing="-0.03em"
+  >µMENT</text>
+</svg>

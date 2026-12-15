@@ -1,0 +1,26 @@
+# Dependencies & build output
+node_modules/
+dist/
+.wrangler/
+coverage/
+playwright-report/
+test-results/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+
+# Local dev databases & backups
+*.db
+*.db-wal
+*.db-shm
+.local-r2/
+backups/
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+*.log
