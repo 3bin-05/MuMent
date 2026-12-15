@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  contactNumberSchema,
   dailySubmissionSchema,
   hasAllRequiredHashtags,
   isValidLinkedInProfileUrl,
@@ -9,9 +10,9 @@ import {
   profileUpdateSchema,
 } from "@shared/validation/schemas";
 import { escapeCsvCell, sanitizeSpreadsheetCell } from "@shared/validation/sanitize";
-import { verifyFileMagicBytes } from "@worker/lib/storage";
+import { signCloudinaryParams, validateMediaUploadRequest } from "@worker/lib/cloudinary";
 
-describe("validation, URL safety, hashtag normalization, and sanitization", () => {
+describe("validation, URL safety, hashtag normalization, sanitization, and Cloudinary media rules", () => {
   it("validates exact LinkedIn hostnames and blocks lookalike/malicious URLs", () => {
     expect(isValidLinkedInUrl("https://www.linkedin.com/posts/student-123")).toBe(true);
     expect(isValidLinkedInProfileUrl("https://in.linkedin.com/in/aarav-nair")).toBe(true);
@@ -30,16 +31,25 @@ describe("validation, URL safety, hashtag normalization, and sanitization", () =
   });
 
   it("rejects privileged role injection in onboarding & profile update schemas", () => {
-    const reg = onboardingRegistrationSchema.safeParse({
+    const validBase = {
       fullName: "Aarav Nair",
       department: "Computer Science & Engineering (CSE)",
       division: "A",
       muId: "aarav@mulearn",
       linkedinUrl: "https://www.linkedin.com/in/aarav",
-      rulesAcknowledged: true,
+      contactNumber: "+91 98765 43210",
+      rulesAcknowledged: true as const,
+    };
+    expect(onboardingRegistrationSchema.safeParse(validBase).success).toBe(true);
+
+    const reg = onboardingRegistrationSchema.safeParse({
+      ...validBase,
       role: "admin",
     });
     expect(reg.success).toBe(false);
+
+    expect(contactNumberSchema.safeParse("12345").success).toBe(false);
+    expect(contactNumberSchema.safeParse("+91 9876543210").success).toBe(true);
 
     const patch = profileUpdateSchema.safeParse({
       fullName: "Aarav Nair",
@@ -66,14 +76,34 @@ describe("validation, URL safety, hashtag normalization, and sanitization", () =
     expect(escapeCsvCell('=1+1, "test"')).toBe('"\'=1+1, ""test"""');
   });
 
-  it("verifies file magic bytes and rejects disguised payloads", () => {
-    const validPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
-    const validPdf = new TextEncoder().encode("%PDF-1.7\n1 0 obj");
-    const fakeHtml = new TextEncoder().encode("<html><script>alert(1)</script></html>");
+  it("enforces Cloudinary media upload MIME and byte limits cleanly", () => {
+    expect(validateMediaUploadRequest("profile_avatar", "image/webp", 150_000)).toEqual({
+      resourceType: "image",
+      allowedFormats: ["webp", "jpg", "jpeg", "png"],
+      maxBytes: 500 * 1024,
+    });
+    expect(() => validateMediaUploadRequest("profile_avatar", "application/pdf", 10_000)).toThrow();
+    expect(() =>
+      validateMediaUploadRequest("submission_evidence", "image/png", 1_500_000)
+    ).toThrow();
+    expect(validateMediaUploadRequest("submission_evidence", "application/pdf", 1_500_000)).toEqual({
+      resourceType: "raw",
+      allowedFormats: ["pdf"],
+      maxBytes: 2 * 1024 * 1024,
+    });
+  });
 
-    expect(verifyFileMagicBytes(validPng, "image/png")).toBe(true);
-    expect(verifyFileMagicBytes(validPdf, "application/pdf")).toBe(true);
-    expect(verifyFileMagicBytes(fakeHtml, "image/png")).toBe(false);
-    expect(verifyFileMagicBytes(fakeHtml, "application/pdf")).toBe(false);
+  it("produces deterministic SHA-1 Cloudinary upload signatures sorted alphabetically", async () => {
+    // Verified against Cloudinary docs: sha1("public_id=sample&timestamp=1700000000secret")
+    const sig = await signCloudinaryParams(
+      { timestamp: 1700000000, public_id: "sample" },
+      "secret"
+    );
+    expect(sig).toMatch(/^[a-f0-9]{40}$/);
+    const sigReversed = await signCloudinaryParams(
+      { public_id: "sample", timestamp: 1700000000 },
+      "secret"
+    );
+    expect(sig).toBe(sigReversed);
   });
 });

@@ -2,23 +2,30 @@
 node_modules/
 dist/
 .wrangler/
+.firebase/
 coverage/
 playwright-report/
 test-results/
+*.tsbuildinfo
 
-# Environment & secrets
+# Environment & secrets (NEVER commit real credentials)
 .env
 .env.*
 !.env.example
 .dev.vars
 .dev.vars.*
+!.dev.vars.example
+*firebase-adminsdk*.json
+*service-account*.json
 
-# Local dev databases & backups
+# Local dev databases, emulators & backups
 *.db
 *.db-wal
 *.db-shm
 .local-r2/
 backups/
+firebase-debug.log*
+firestore-debug.log*
 
 # OS & editor artifacts
 .DS_Store

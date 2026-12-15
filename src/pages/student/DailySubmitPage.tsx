@@ -3,13 +3,13 @@ import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   Copy,
   FileUp,
   Plus,
   Trash2,
-  AlertTriangle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,16 +20,17 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DeadlineCountdown } from "@/components/shared/DeadlineCountdown";
 import { StatePanel } from "@/components/shared/StatePanel";
-import { TurnstileWidget } from "@/components/shared/TurnstileWidget";
+import { getFirestoreDb } from "@/lib/firebase/firestore";
 import { useStudentDashboard } from "@/hooks/useStudentDashboard";
 import { useAppAuth } from "@/providers/AuthProvider";
-import { apiFetch, ApiClientError, getServerClockOffsetMs } from "@/lib/api";
+import { uploadMediaToCloudinary } from "@/services/cloudinary.service";
 import {
   clearSubmissionDraft,
   loadSubmissionDraft,
   saveSubmissionDraft,
 } from "@/services/draftStorage";
 import { optimizeImageForUpload } from "@/services/imageOptimization";
+import { submitDailyActivity } from "@/services/submission.service";
 import { formatIstDateTime } from "@shared/challenge-time";
 import { parseHashtagInput, hasAllRequiredHashtags } from "@shared/validation/schemas";
 
@@ -55,8 +56,6 @@ export function DailySubmitPage() {
   const [uploadingFile, setUploadingFile] = useState(false);
   const [uploadWarning, setUploadWarning] = useState<string | null>(null);
 
-  const [turnstileToken, setTurnstileToken] = useState<string | undefined>(undefined);
-  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
   const [submitting, setSubmitting] = useState(false);
   const [copiedTags, setCopiedTags] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -71,7 +70,6 @@ export function DailySubmitPage() {
   const goal = data?.goal ?? null;
   const challenge = data?.challenge ?? null;
 
-  // Restore user-scoped local draft when active window loads
   useEffect(() => {
     if (!user?.id || !activeWindow?.id || activeDaySubmission) return;
     const saved = loadSubmissionDraft(user.id, activeWindow.id);
@@ -85,9 +83,8 @@ export function DailySubmitPage() {
     } else if (challenge) {
       setDeclaredHashtagsText(challenge.requiredHashtags.join(" "));
     }
-  }, [user?.id, activeWindow?.id, activeDaySubmission?.id]);
+  }, [user?.id, activeWindow?.id, activeDaySubmission, challenge]);
 
-  // Persist local draft automatically (never counts as a committed submission)
   useEffect(() => {
     if (!user?.id || !activeWindow?.id || activeDaySubmission || confirmedResult) return;
     saveSubmissionDraft(user.id, activeWindow.id, {
@@ -191,8 +188,8 @@ export function DailySubmitPage() {
             <CardTitle>Day {dayNum} Submission Committed</CardTitle>
           </div>
           <CardDescription className="text-[#181322]">
-            Your submission has been persisted to the database and is awaiting µLearn SBC manual
-            verification.
+            Your submission has been acknowledged by Cloud Firestore and is awaiting µLearn SBC
+            manual verification.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 text-sm text-[#625B70]">
@@ -231,42 +228,25 @@ export function DailySubmitPage() {
 
   const handleEvidenceSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    const db = getFirestoreDb();
+    if (!file || !db || !user?.id) return;
     setUploadWarning(null);
     setUploadingFile(true);
     try {
       const processed = await optimizeImageForUpload(file, "submission_evidence");
-      const auth = await apiFetch<{ evidenceId: string; uploadUrl: string }>(
-        "/api/evidence/authorize",
-        {
-          method: "POST",
-          getToken: getAccessToken,
-          body: JSON.stringify({
-            purpose: "submission_evidence",
-            mimeType: processed.type,
-            fileSize: processed.size,
-            originalFilename: processed.name,
-            challengeDayId: activeWindow.id,
-          }),
-        }
-      );
-      const token = await getAccessToken();
-      const res = await fetch(auth.uploadUrl, {
-        method: "PUT",
-        headers: {
-          "Content-Type": processed.type,
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: await processed.arrayBuffer(),
+      const uploaded = await uploadMediaToCloudinary({
+        db,
+        uid: user.id,
+        enrollmentId: data.enrollmentId,
+        getIdToken: getAccessToken,
+        file: processed,
+        purpose: "submission_evidence",
+        challengeDayId: activeWindow.id,
       });
-      if (!res.ok) {
-        throw new Error("Optional evidence upload failed.");
-      }
-      setEvidenceFileId(auth.evidenceId);
-      setEvidenceFilename(processed.name);
-      toast.success("Supporting evidence uploaded.");
+      setEvidenceFileId(uploaded.evidenceId);
+      setEvidenceFilename(uploaded.originalFilename);
+      toast.success("Supporting evidence uploaded privately to Cloudinary.");
     } catch (err) {
-      // Evidence is optional: never block valid submission if R2 is unavailable
       setUploadWarning(
         `${err instanceof Error ? err.message : "Upload failed."} Supporting evidence is optional—you may still submit your activity, µLearn task, and LinkedIn post.`
       );
@@ -277,6 +257,8 @@ export function DailySubmitPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const db = getFirestoreDb();
+    if (!db || !user || !challenge) return;
     setSubmitError(null);
 
     const declaredHashtags = parseHashtagInput(declaredHashtagsText);
@@ -302,16 +284,14 @@ export function DailySubmitPage() {
 
     setSubmitting(true);
     try {
-      const res = await apiFetch<{
-        submission: { id: string; dayNumber: number };
-        confirmedAt: string;
-      }>("/api/submissions", {
-        method: "POST",
-        getToken: getAccessToken,
-        headers: {
-          "Idempotency-Key": idempotencyKey,
-        },
-        body: JSON.stringify({
+      const committed = await submitDailyActivity({
+        db,
+        uid: user.id,
+        enrollmentId: data.enrollmentId,
+        challenge,
+        schedule: data.schedule,
+        goalStatus: goal.verificationStatus,
+        input: {
           activityDescription: activityDescription.trim(),
           learningSummary: learningSummary.trim(),
           linkedinPostUrl: linkedinPostUrl.trim(),
@@ -319,32 +299,23 @@ export function DailySubmitPage() {
           tasks: validTasks,
           evidenceFileId,
           additionalEvidenceUrl: additionalEvidenceUrl.trim(),
-          turnstileToken,
-        }),
+        },
       });
 
-      if (user?.id) {
-        clearSubmissionDraft(user.id, activeWindow.id);
-      }
+      clearSubmissionDraft(user.id, activeWindow.id);
       setConfirmedResult({
-        id: res.submission.id,
-        dayNumber: res.submission.dayNumber,
-        confirmedAt: res.confirmedAt,
+        id: committed.id,
+        dayNumber: committed.dayNumber,
+        confirmedAt: committed.submittedAt,
       });
       await queryClient.invalidateQueries({ queryKey: ["student"] });
-      toast.success(`Day ${res.submission.dayNumber} submission confirmed!`);
+      toast.success(`Day ${committed.dayNumber} submission confirmed!`);
     } catch (err) {
-      if (err instanceof ApiClientError) {
-        setSubmitError(err.message);
-        // Generate fresh idempotency key ONLY on validation/business rejections so user can edit and retry
-        if (err.status === 400 || err.status === 422) {
-          setIdempotencyKey(crypto.randomUUID());
-        }
-      } else {
-        setSubmitError(
-          "Network error occurred. Your draft is saved locally; retry safely using the same request key."
-        );
-      }
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : "Network or Firestore error occurred. Your local draft is preserved."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -366,10 +337,7 @@ export function DailySubmitPage() {
             {formatIstDateTime(activeWindow.effectiveCloseAt)}
           </p>
         </div>
-        <DeadlineCountdown
-          closeAtIso={activeWindow.effectiveCloseAt}
-          serverOffsetMs={getServerClockOffsetMs()}
-        />
+        <DeadlineCountdown closeAtIso={activeWindow.effectiveCloseAt} />
       </div>
 
       {submitError && (
@@ -382,7 +350,6 @@ export function DailySubmitPage() {
       )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
-        {/* Section 1: Personal Goal Activity */}
         <Card>
           <CardHeader>
             <CardTitle className="text-lg">1. Personal Goal Activity</CardTitle>
@@ -414,7 +381,6 @@ export function DailySubmitPage() {
           </CardContent>
         </Card>
 
-        {/* Section 2: Mandatory µLearn Tasks */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between gap-3">
             <div>
@@ -493,7 +459,6 @@ export function DailySubmitPage() {
           </CardContent>
         </Card>
 
-        {/* Section 3: LinkedIn Post & Hashtags */}
         <Card>
           <CardHeader>
             <CardTitle className="text-lg">3. LinkedIn Update &amp; Hashtags</CardTitle>
@@ -549,13 +514,12 @@ export function DailySubmitPage() {
           </CardContent>
         </Card>
 
-        {/* Section 4: Optional Supporting Evidence */}
         <Card>
           <CardHeader>
             <CardTitle className="text-lg">4. Supporting Evidence (Optional)</CardTitle>
             <CardDescription>
-              Upload a screenshot/photo (auto-compressed WebP, max 1 MB) or PDF (max 2 MB), or
-              provide an external link.
+              Upload a screenshot/photo (auto-compressed WebP, max 1 MB) or PDF (max 2 MB) to
+              private Cloudinary storage, or provide an external link.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -578,9 +542,7 @@ export function DailySubmitPage() {
                   onChange={handleEvidenceSelect}
                 />
               </label>
-              {evidenceFilename && (
-                <Badge variant="success">Attached: {evidenceFilename}</Badge>
-              )}
+              {evidenceFilename && <Badge variant="success">Attached: {evidenceFilename}</Badge>}
             </div>
 
             <div className="space-y-1.5">
@@ -596,12 +558,9 @@ export function DailySubmitPage() {
           </CardContent>
         </Card>
 
-        <TurnstileWidget onToken={setTurnstileToken} />
-
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#E7E0F0] bg-white p-4">
           <p className="text-xs text-[#625B70]">
-            Unsent drafts save locally in your browser; consistency counts only after confirmed
-            server commit.
+            Unsent drafts save locally; consistency counts only after Firestore server commit.
           </p>
           <Button type="submit" size="lg" disabled={submitting || uploadingFile}>
             {submitting ? "Committing submission..." : `Submit Day ${activeWindow.dayNumber}`}

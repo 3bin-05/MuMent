@@ -11,57 +11,36 @@
 			"/api/*"
 		]
 	},
-	"r2_buckets": [
-		{
-			"binding": "R2_BUCKET",
-			"bucket_name": "ument-evidence-dev"
-		},
-		{
-			"bucket_name": "ument-evidence-dev",
-			"binding": "ument_evidence_dev",
-			"remote": true
-		},
-		{
-			"bucket_name": "ument-evidence-staging",
-			"binding": "ument_evidence_staging",
-			"remote": true
-		},
-		{
-			"bucket_name": "ument-evidence-prod",
-			"binding": "ument_evidence_prod",
-			"remote": true
-		}
-	],
 	"vars": {
 		"ENVIRONMENT": "development",
-		"APP_ORIGIN": "http://localhost:5173"
+		"APP_ORIGIN": "http://localhost:5173",
+		"FIREBASE_PROJECT_ID": "mument-eec64",
+		"CLOUDINARY_CLOUD_NAME": "plhlfxjg",
+		"CLOUDINARY_API_KEY": "443236438299959",
+		"CLOUDINARY_UPLOAD_PRESET": "Mument"
 	},
 	"env": {
 		"staging": {
 			"name": "ument-staging",
 			"vars": {
 				"ENVIRONMENT": "staging",
-				"APP_ORIGIN": "https://staging.ument.example.com"
-			},
-			"r2_buckets": [
-				{
-					"binding": "R2_BUCKET",
-					"bucket_name": "ument-evidence-staging"
-				}
-			]
+				"APP_ORIGIN": "https://staging.ument.example.com",
+				"FIREBASE_PROJECT_ID": "",
+				"CLOUDINARY_CLOUD_NAME": "",
+				"CLOUDINARY_API_KEY": "",
+				"CLOUDINARY_UPLOAD_PRESET": ""
+			}
 		},
 		"production": {
 			"name": "ument-production",
 			"vars": {
 				"ENVIRONMENT": "production",
-				"APP_ORIGIN": "https://ument.example.com"
-			},
-			"r2_buckets": [
-				{
-					"binding": "R2_BUCKET",
-					"bucket_name": "ument-evidence-prod"
-				}
-			]
+				"APP_ORIGIN": "https://ument.example.com",
+				"FIREBASE_PROJECT_ID": "",
+				"CLOUDINARY_CLOUD_NAME": "",
+				"CLOUDINARY_API_KEY": "",
+				"CLOUDINARY_UPLOAD_PRESET": ""
+			}
 		}
 	}
 }

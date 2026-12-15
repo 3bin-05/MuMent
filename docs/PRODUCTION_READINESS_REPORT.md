@@ -1,42 +1,38 @@
-# µMENT — Production Readiness Report
+# µMENT — Production Readiness Report (Firebase + Cloudinary Architecture)
 
-**Prepared**: 15 December 2026  
-**Scope**: Complete source code, database migrations, Cloudflare Worker + Static Assets configuration, automated test suites, backup/restore verification, and operational documentation.
+## 1. Architecture Summary
+µMENT has been migrated on branch `migration/firebase-cloudinary` (branched from `main`) from WorkOS AuthKit + Turso + Cloudflare R2 to:
+- **Authentication**: Firebase Authentication (`GoogleAuthProvider`, popup + redirect fallback, single `onAuthStateChanged` listener in `AuthProvider`).
+- **Database & Rules**: Cloud Firestore (`firestore.rules` + `firestore.indexes.json`) with deny-by-default rules, strict `"user" | "admin"` role immutability, deterministic document IDs (`{enrollmentId}_day_{NN}`), and `request.time` IST submission window enforcement.
+- **Media Storage**: Cloudinary (`uploadType: "authenticated"` for private evidence), signed direct uploads, and 5-minute expiring signed downloads via Cloudflare Worker (`/api/media/*`).
+- **Hosting & CDN**: Cloudflare Workers with Static Assets (`wrangler.jsonc`), zero Firestore calls on public pages.
 
----
+## 2. Automated Verification Results (Observed)
+- **`npm run lint` (`eslint .`)**: Passed (0 errors; 2 pre-existing `react-refresh/only-export-components` warnings in `src/components/ui/avatar.tsx` and `src/providers/AuthProvider.tsx`).
+- **`npm run typecheck` (`tsc -b`)**: Passed (0 TypeScript errors across frontend, shared domain/validation, Cloudflare Worker, scripts, and tests).
+- **`npm test` (`vitest run`)**:
+  - `tests/unit/validation.test.ts`: 7 passed
+  - `tests/unit/challenge-time.test.ts`: 4 passed
+  - `tests/unit/eligibility.test.ts`: 5 passed
+  - `tests/unit/public-resilience.test.tsx`: 1 passed
+  - `tests/integration/worker-media.test.ts`: 5 passed
+  - `tests/security/firestore-rules.test.ts`: 5 skipped during plain `npm test` because `FIRESTORE_EMULATOR_HOST` is not set outside emulator execution.
+  - **Total non-emulator tests**: 22 passed, 0 failed.
+- **`npm run build` (`vite build`)**: Passed (2,792 modules built cleanly in `dist/`).
+- **`npm run check:bundle`**: Passed (53 built assets scanned, 0 secret leaks).
 
-## 1. Tests Actually Executed & Verified
+## 3. Observed Local Environment Blockers & Pending Live Verification
+1. **Firestore Security Rules Emulator Tests (`npm run test:rules`)**:
+   - Authored in `tests/security/firestore-rules.test.ts` using `@firebase/rules-unit-testing`.
+   - Local execution returned: `Error: firebase-tools no longer supports Java version before 21. Please install a JDK at version 25 or above to get a compatible runtime.` (Local machine has `C:\Program Files\Microsoft\jdk-17.0.21.21-hotspot`).
+   - `.github/workflows/ci.yml` configures Java 21 (`actions/setup-java@v4`) so `npm run test:rules` executes in CI, or locally once JDK 21+ is installed.
+2. **Playwright E2E (`npm run test:e2e`) & k6 Load Suite (`tests/load/k6-suite.js`)**:
+   - Updated for Firebase Auth routes and Firestore/Cloudinary endpoints, awaiting staging Firebase/Cloudinary credentials and a deployed preview environment.
 
-| Verification Suite | Scope | Result | Notes |
-|---|---|---|---|
-| TypeScript (`npm run typecheck`) | `tsconfig.app.json`, `tsconfig.worker.json`, `tsconfig.node.json` (strict mode) | **Passed (0 errors)** | Verified across React app, Worker API, shared modules, and Node scripts |
-| ESLint (`npm run lint`) | Full repository `.ts`/`.tsx` | **Passed (0 errors)** | 4 non-blocking react-refresh/hook warnings |
-| Production Build (`npm run build`) | Vite production bundle + Web Worker | **Passed** | `export.worker` isolated; public routes do not load admin/chart bundles |
-| Bundle Secret Scan (`npm run check:bundle`) | All 49 built files in `dist/` | **Passed (0 leaks)** | Zero `TURSO_AUTH_TOKEN`, `WORKOS_API_KEY`, `R2_SECRET_ACCESS_KEY`, etc. |
-| Drizzle Schema Migration (`npm run db:generate`) | 18 tables, constraints, indexes, FKs | **Passed** | Generated `drizzle/0000_adorable_ben_grimm.sql` |
-| Unit Tests (`tests/unit/`) | 16 tests (`challenge-time`, `eligibility`, `validation`, `public-resilience`) | **Passed (16/16)** | IST boundaries, Day 30->31, streak break, formula sanitization, magic bytes, DB-outage fallback |
-| Mandatory Auth & Role Tests (`tests/security/auth-roles.test.ts`) | 9 test blocks covering all 15 mandatory role rules against real libSQL | **Passed (9/9)** | Verified default `user`, injection rejection, manual promotion/revocation, role preservation, SQLite `CHECK` |
-| Integration Tests (`tests/integration/workflows.test.ts`) | Full end-to-end API workflow against real libSQL + Drizzle schema | **Passed** | Verified onboarding, goal gate, atomic idempotent submissions, BOLA, optimistic concurrency, private R2 adapter |
-| Encrypted Backup & Restore (`scripts/backup.ts`, `scripts/restore.ts`) | Migrated local libSQL -> seeded 10 students + 1 admin + 30 submissions -> AES-256-GCM export -> restored to fresh DB | **Passed** | Verified `users=11, submissions=30` restored identically |
-
-## 2. Tests Created but Not Executed Against Live Staging Infrastructure
-
-| Suite | Status | Reason / Prerequisite |
-|---|---|---|
-| Playwright Browser E2E (`tests/e2e/ument.spec.ts`) | **Failed to launch browser locally** | Playwright 1.66.0 requires `npx playwright install chromium` (local cache held `chromium-1234`, not `chromium_headless_shell-1259`). Also requires running `wrangler dev` with local DB for the full-stack API test. |
-| Grafana k6 Load & Stress (`tests/load/k6-suite.js`) | **Not executed** | `k6` CLI is not installed in this environment, and staging Cloudflare + Turso + WorkOS instances are not yet provisioned with external credentials. |
-| Live WorkOS Google OAuth & Turnstile | **Not executed** | Requires user-supplied `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, Google OAuth app, and Turnstile keys. |
-| Live Cloudflare R2 Binding | **Not executed** | Tested via local R2 adapter; requires `wrangler r2 bucket create` and staging deployment. |
-
-## 3. Provider Quota Verification Summary (Reference Baseline — Re-verify in Dashboard Before Launch)
-- **WorkOS AuthKit**: Free tier supports up to 1M monthly active users (endpoint rate limits apply; mitigated by JWKS caching and first-login-only User Management lookup).
-- **Turso**: Free tier advertises 5 GB storage, 500M row reads/month, 10M row writes/month. Peak simultaneous write latency around midnight IST must be benchmarked via `tests/load/k6-suite.js` (`submission_burst`) on staging Turso before launch.
-- **Cloudflare Workers Free**: Static assets are unlimited and do not invoke Worker CPU. Worker API requests are capped at **100,000 requests/day** and **10 ms CPU time per invocation** on the free plan. **Recommendation**: Provision the **$5/month Workers Paid** contingency before opening registration to 500 students if staging k6 testing shows any CPU pressure.
-- **Cloudflare R2**: Free tier includes 10 GB-month storage, 1M Class A ops, 10M Class B ops, zero egress fees.
-
-## 4. Remaining Blockers Before Public Launch
-1. Supply external credentials for WorkOS AuthKit (Google OAuth), Turso (staging + production), Cloudflare account/buckets, and Cloudflare Turnstile.
-2. Configure official AUDERE ’26 programme dates (`activityStartDate`, registration dates), required hashtags, official logos (`public/branding/`), and official contact email via `/admin/settings`.
-3. Install Playwright Chromium (`npx playwright install chromium`) and execute `npm run test:e2e` against staging.
-4. Install Grafana k6 and execute `tests/load/k6-suite.js` (`mixed_peak`, `submission_burst`, `stress_1500`) against staging Turso + Cloudflare Worker.
-5. Manually promote initial µLearn SBC coordinator account(s) in Turso per `docs/ADMIN_PROVISIONING.md`.
+## 4. Operator Go-Live Configuration Checklist
+Before opening student registrations for AUDERE ’26:
+1. Create staging and production Firebase projects; enable Google sign-in; authorize Cloudflare domains; deploy rules & indexes (`npx firebase deploy --only firestore:rules,firestore:indexes`).
+2. Confirm official challenge start date and run `npm run seed:firestore` (with `CHALLENGE_START_DATE=YYYY-MM-DD`).
+3. Configure Cloudinary API Key/Secret (`wrangler secret put CLOUDINARY_API_SECRET`) and verify PDF delivery security setting if PDF evidence is enabled.
+4. Configure `.github/workflows/backup.yml` secrets (`FIREBASE_SERVICE_ACCOUNT_JSON`, `BACKUP_ENCRYPTION_KEY`) for hourly encrypted Firestore backups.
+5. Have coordinators sign in normally once and manually set `role: "admin"` on their verified `users/{uid}` documents in Firebase Console ([docs/ADMIN_PROVISIONING.md](ADMIN_PROVISIONING.md)).

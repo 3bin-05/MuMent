@@ -1,4 +1,4 @@
-name: µMENT Automated Database Backup
+name: µMENT Automated Firestore Backup
 
 on:
   schedule:
@@ -9,7 +9,7 @@ on:
 jobs:
   backup:
     runs-on: ubuntu-latest
-    if: ${{ secrets.TURSO_DATABASE_URL != '' }}
+    if: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,14 +17,17 @@ jobs:
           node-version: "22"
           cache: "npm"
       - run: npm ci
-      - name: Export encrypted database snapshot
+      - name: Export encrypted Firestore snapshot
         env:
-          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
-          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
           BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
-        run: npm run backup:export
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+        run: |
+          printf '%s' "$SERVICE_ACCOUNT_JSON" > /tmp/firebase-sa.json
+          GOOGLE_APPLICATION_CREDENTIALS=/tmp/firebase-sa.json npm run backup:export
+          rm -f /tmp/firebase-sa.json
       - uses: actions/upload-artifact@v4
         with:
-          name: ument-encrypted-backup-${{ github.run_id }}
+          name: ument-encrypted-firestore-backup-${{ github.run_id }}
           path: backups/
           retention-days: 30

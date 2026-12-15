@@ -14,51 +14,17 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatePanel } from "@/components/shared/StatePanel";
-import { apiFetch } from "@/lib/api";
-import { useAppAuth } from "@/providers/AuthProvider";
-
-interface OverviewResponse {
-  challenge: { name: string; status: string; durationDays: number };
-  activeWindow: { dayNumber: number; activityDate: string } | null;
-  summary: {
-    totalRegisteredUsers: number;
-    completedOnboarding: number;
-    goalsAwaitingApproval: number;
-    approvedGoals: number;
-    activeParticipants: number;
-    maintainingConsistency: number;
-    disqualifiedParticipants: number;
-    completedEligible: number;
-    awaitingFinalVerification: number;
-    openWindowSubmissions: number;
-    totalDailySubmissions: number;
-    verifiedSubmissions: number;
-    pendingReviewSubmissions: number;
-    rejectedSubmissions: number;
-    totalMulearnTasks: number;
-  };
-  dailyTrend: Array<{
-    dayNumber: number;
-    submitted: number;
-    verified: number;
-    pending: number;
-    rejected: number;
-  }>;
-  departmentBreakdown: Array<{
-    department: string;
-    participants: number;
-    eligibleOrConsistent: number;
-  }>;
-}
+import { getFirestoreDb } from "@/lib/firebase/firestore";
+import { fetchAdminOverview } from "@/services/admin.service";
 
 export function AdminDashboardPage() {
-  const { getAccessToken } = useAppAuth();
-
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ["admin", "overview"],
-    queryFn: () =>
-      apiFetch<OverviewResponse>("/api/admin/overview", { getToken: getAccessToken }),
-    // Refresh every 60s ONLY while tab is visible
+    queryFn: async () => {
+      const db = getFirestoreDb();
+      if (!db) throw new Error("Firestore not initialized.");
+      return fetchAdminOverview(db);
+    },
     refetchInterval: () =>
       typeof document !== "undefined" && document.visibilityState === "visible" ? 60_000 : false,
   });
@@ -145,7 +111,7 @@ export function AdminDashboardPage() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Daily Submission &amp; Verification Trend</CardTitle>
-            <CardDescription>Authoritative Turso submission counts per challenge day.</CardDescription>
+            <CardDescription>Authoritative Firestore submission counts per challenge day.</CardDescription>
           </CardHeader>
           <CardContent className="h-72">
             {data.dailyTrend.length === 0 ? (

@@ -1,0 +1,331 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function isActiveUser() {
+      return signedIn()
+        && exists(userPath(request.auth.uid))
+        && get(userPath(request.auth.uid)).data.accountStatus == 'active';
+    }
+
+    function isAdmin() {
+      return isActiveUser()
+        && get(userPath(request.auth.uid)).data.role == 'admin';
+    }
+
+    function isStudent() {
+      return isActiveUser()
+        && get(userPath(request.auth.uid)).data.role == 'user';
+    }
+
+    // -------------------------------------------------------------------------
+    // users/{uid}: Strictly enforces default role='user' and immutable roles.
+    // Only manual Firebase Console operators may change `role` or `accountStatus`.
+    // -------------------------------------------------------------------------
+    match /users/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasAll([
+          'uid', 'email', 'normalizedEmail', 'displayName', 'photoURL',
+          'role', 'accountStatus', 'onboardingCompleted', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'uid', 'email', 'normalizedEmail', 'displayName', 'photoURL',
+          'role', 'accountStatus', 'onboardingCompleted', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.uid == uid
+        && request.resource.data.role == 'user'
+        && request.resource.data.accountStatus == 'active'
+        && request.resource.data.onboardingCompleted == false
+        && request.resource.data.email == request.auth.token.email;
+
+      allow update: if isActiveUser()
+        && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['displayName', 'photoURL', 'onboardingCompleted', 'updatedAt'])
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.normalizedEmail == resource.data.normalizedEmail
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.accountStatus == resource.data.accountStatus
+        && (resource.data.onboardingCompleted == false || request.resource.data.onboardingCompleted == true);
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // studentProfiles/{uid}: Private to owning student and active admins.
+    // -------------------------------------------------------------------------
+    match /studentProfiles/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isStudent()
+        && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.contactNumber is string
+        && request.resource.data.contactNumber.size() >= 10
+        && request.resource.data.rulesAcknowledged == true;
+
+      allow update: if isStudent()
+        && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'fullName', 'department', 'division', 'academicYear',
+          'linkedinUrl', 'contactNumber', 'avatarUrl', 'avatarEvidenceId', 'searchTokens', 'updatedAt'
+        ])
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.muId == resource.data.muId
+        && request.resource.data.normalizedMuId == resource.data.normalizedMuId;
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // muIdRegistry/{normalizedMuId}: Uniqueness lock for µ-IDs.
+    // -------------------------------------------------------------------------
+    match /muIdRegistry/{normalizedMuId} {
+      allow get: if signedIn();
+      allow list: if isAdmin();
+      allow create: if isStudent()
+        && request.resource.data.uid == request.auth.uid
+        && !exists(/databases/$(database)/documents/muIdRegistry/$(normalizedMuId));
+      allow update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // challenges & schedule days
+    // -------------------------------------------------------------------------
+    match /challenges/{challengeId} {
+      allow read: if true;
+      allow write: if isAdmin();
+
+      match /days/{dayId} {
+        allow read: if true;
+        allow write: if isAdmin();
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // enrollments/{challengeId_uid}: Deterministic ID prevents duplicates.
+    // -------------------------------------------------------------------------
+    match /enrollments/{enrollmentId} {
+      allow get: if signedIn() && (
+        (resource == null && enrollmentId.matches('.*_' + request.auth.uid))
+        || (resource != null && resource.data.uid == request.auth.uid)
+        || isAdmin()
+      );
+      allow list: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isStudent()
+        && enrollmentId == request.resource.data.challengeId + '_' + request.auth.uid
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.enrollmentStatus == 'active'
+        && request.resource.data.eligibilityStatus == 'not_started';
+
+      allow update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // personalGoals/{enrollmentId}
+    // -------------------------------------------------------------------------
+    match /personalGoals/{enrollmentId} {
+      allow get: if signedIn() && (
+        (resource == null && enrollmentId.matches('.*_' + request.auth.uid))
+        || (resource != null && resource.data.uid == request.auth.uid)
+        || isAdmin()
+      );
+      allow list: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isStudent()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.enrollmentId == enrollmentId
+        && enrollmentId == request.resource.data.challengeId + '_' + request.auth.uid
+        && request.resource.data.verificationStatus == 'pending_review'
+        && request.resource.data.version == 1;
+
+      allow update: if (
+        // Student revising unapproved/rejected goal
+        (isStudent()
+          && resource.data.uid == request.auth.uid
+          && resource.data.verificationStatus != 'approved'
+          && request.resource.data.verificationStatus == 'pending_review'
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.enrollmentId == resource.data.enrollmentId
+          && request.resource.data.challengeId == resource.data.challengeId
+          && request.resource.data.reviewerUid == null
+          && request.resource.data.version == resource.data.version + 1)
+        ||
+        // Admin approving or rejecting goal with optimistic version bump
+        (isAdmin()
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.enrollmentId == resource.data.enrollmentId
+          && request.resource.data.challengeId == resource.data.challengeId
+          && request.resource.data.verificationStatus in ['approved', 'rejected']
+          && request.resource.data.reviewerUid == request.auth.uid
+          && request.resource.data.version == resource.data.version + 1)
+      );
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // submissions/{enrollmentId_day_NN}: Server-enforced deadlines & goal gate.
+    // -------------------------------------------------------------------------
+    function expectedSubmissionId(enrollmentId, dayNumber) {
+      return enrollmentId + '_day_' + (dayNumber < 10 ? '0' + string(dayNumber) : string(dayNumber));
+    }
+
+    function daySchedule(challengeId, dayId) {
+      return get(/databases/$(database)/documents/challenges/$(challengeId)/days/$(dayId)).data;
+    }
+
+    function goalApproved(enrollmentId) {
+      return exists(/databases/$(database)/documents/personalGoals/$(enrollmentId))
+        && get(/databases/$(database)/documents/personalGoals/$(enrollmentId)).data.verificationStatus == 'approved';
+    }
+
+    match /submissions/{submissionId} {
+      allow get: if signedIn() && (
+        (resource == null && submissionId.matches('.*_' + request.auth.uid + '_day_[0-9]+'))
+        || (resource != null && resource.data.uid == request.auth.uid)
+        || isAdmin()
+      );
+      allow list: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isStudent()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.enrollmentId == request.resource.data.challengeId + '_' + request.auth.uid
+        && submissionId == expectedSubmissionId(request.resource.data.enrollmentId, request.resource.data.dayNumber)
+        && goalApproved(request.resource.data.enrollmentId)
+        && exists(/databases/$(database)/documents/challenges/$(request.resource.data.challengeId)/days/$(request.resource.data.dayId))
+        && request.time >= daySchedule(request.resource.data.challengeId, request.resource.data.dayId).submissionOpenAt
+        && request.time < daySchedule(request.resource.data.challengeId, request.resource.data.dayId).effectiveCloseAt
+        && request.resource.data.status == 'pending_review'
+        && request.resource.data.submittedAt == request.time
+        && request.resource.data.version == 1
+        && request.resource.data.muLearnTasks is list
+        && request.resource.data.muLearnTasks.size() >= 1
+        && request.resource.data.muLearnTasks.size() <= 10;
+
+      allow update: if (
+        // Student editing own non-verified submission within open window
+        (isStudent()
+          && resource.data.uid == request.auth.uid
+          && resource.data.status != 'verified'
+          && request.resource.data.status == 'pending_review'
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.enrollmentId == resource.data.enrollmentId
+          && request.resource.data.challengeId == resource.data.challengeId
+          && request.resource.data.dayId == resource.data.dayId
+          && request.resource.data.dayNumber == resource.data.dayNumber
+          && request.resource.data.submittedAt == resource.data.submittedAt
+          && request.resource.data.version == resource.data.version + 1
+          && request.time >= daySchedule(resource.data.challengeId, resource.data.dayId).submissionOpenAt
+          && request.time < daySchedule(resource.data.challengeId, resource.data.dayId).effectiveCloseAt)
+        ||
+        // Admin verifying or rejecting submission with optimistic version lock
+        (isAdmin()
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.enrollmentId == resource.data.enrollmentId
+          && request.resource.data.challengeId == resource.data.challengeId
+          && request.resource.data.dayId == resource.data.dayId
+          && request.resource.data.dayNumber == resource.data.dayNumber
+          && request.resource.data.submittedAt == resource.data.submittedAt
+          && request.resource.data.status in ['verified', 'rejected']
+          && request.resource.data.reviewerUid == request.auth.uid
+          && request.resource.data.version == resource.data.version + 1)
+      );
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // progress/{enrollmentId}: Derived authoritative summary; admin-writable only.
+    // -------------------------------------------------------------------------
+    match /progress/{enrollmentId} {
+      allow get: if signedIn() && (
+        (resource == null && enrollmentId.matches('.*_' + request.auth.uid))
+        || (resource != null && resource.data.uid == request.auth.uid)
+        || isAdmin()
+      );
+      allow list: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create, update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // notifications/{uid}/items/{notificationId}
+    // -------------------------------------------------------------------------
+    match /notifications/{uid}/items/{notificationId} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if isAdmin() || (isActiveUser() && request.auth.uid == uid);
+      allow update: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead', 'readAt']);
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // evidence/{evidenceId}: Private media metadata owned by uploader/admins.
+    // -------------------------------------------------------------------------
+    match /evidence/{evidenceId} {
+      allow get: if signedIn() && (
+        (resource != null && resource.data.ownerUid == request.auth.uid) || isAdmin()
+      );
+      allow list: if isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isActiveUser()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.status in ['pending', 'validated'];
+      allow update: if isActiveUser()
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerUid == resource.data.ownerUid;
+      allow delete: if isActiveUser()
+        && resource.data.ownerUid == request.auth.uid
+        && resource.data.status != 'attached';
+    }
+
+    // -------------------------------------------------------------------------
+    // Admin-only collections: verificationLogs, auditLogs, challengeIncidents
+    // -------------------------------------------------------------------------
+    match /verificationLogs/{reviewId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.studentUid == request.auth.uid);
+      allow create: if isAdmin() && request.resource.data.reviewerUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && request.resource.data.actorUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    match /challengeIncidents/{incidentId} {
+      allow read: if signedIn();
+      allow create: if isAdmin() && request.resource.data.approvedBy == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    match /announcements/{announcementId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+  }
+}

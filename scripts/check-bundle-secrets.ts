@@ -2,6 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 
 const FORBIDDEN_PATTERNS = [
+  "CLOUDINARY_API_SECRET",
+  "FIREBASE_PRIVATE_KEY",
+  "BEGIN PRIVATE KEY",
   "TURSO_AUTH_TOKEN",
   "TURSO_DATABASE_URL",
   "WORKOS_API_KEY",

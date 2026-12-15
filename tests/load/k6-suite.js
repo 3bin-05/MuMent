@@ -3,22 +3,22 @@ import { check, sleep } from "k6";
 import { Rate, Trend } from "k6/metrics";
 
 /**
- * µMENT Grafana k6 Load & Stress Testing Suite
+ * µMENT Grafana k6 Load & Stress Testing Suite (Firebase + Cloudinary + Cloudflare)
  *
- * Usage examples (against staging ONLY — never run against production):
+ * Usage examples (against staging / Firebase Emulators ONLY — never run against production):
  *   k6 run -e BASE_URL=https://staging.ument.example.com -e SCENARIO=public tests/load/k6-suite.js
- *   k6 run -e BASE_URL=https://staging.ument.example.com -e SCENARIO=mixed_peak -e TOKENS_JSON=./staging-tokens.json tests/load/k6-suite.js
- *   k6 run -e BASE_URL=https://staging.ument.example.com -e SCENARIO=submission_burst -e TOKENS_JSON=./staging-tokens.json tests/load/k6-suite.js
+ *   k6 run -e BASE_URL=https://staging.ument.example.com -e FIRESTORE_URL=https://firestore.googleapis.com/v1/projects/<PROJECT>/databases/(default)/documents -e SCENARIO=mixed_peak -e TOKENS_JSON=./staging-tokens.json tests/load/k6-suite.js
  *   k6 run -e BASE_URL=https://staging.ument.example.com -e SCENARIO=stress_1500 tests/load/k6-suite.js
- *   k6 run -e BASE_URL=https://staging.ument.example.com -e SCENARIO=endurance tests/load/k6-suite.js
  */
 
 const BASE_URL = __ENV.BASE_URL || "http://127.0.0.1:8787";
+const FIRESTORE_URL = __ENV.FIRESTORE_URL || "";
+const CHALLENGE_ID = __ENV.CHALLENGE_ID || "audere-26";
 const SCENARIO = __ENV.SCENARIO || "mixed_peak";
 const TOKENS = __ENV.TOKENS_JSON ? JSON.parse(open(__ENV.TOKENS_JSON)) : [];
 
 const apiFailures = new Rate("api_failures");
-const submissionDuration = new Trend("submission_confirmation_ms");
+const firestoreLatency = new Trend("firestore_op_ms");
 
 const SCENARIOS = {
   public: {
@@ -49,18 +49,12 @@ const SCENARIOS = {
     duration: "5m",
     exec: "mixedTraffic",
   },
-  submission_burst: {
+  media_sign_burst: {
     executor: "shared-iterations",
     vus: 250,
     iterations: 500,
     maxDuration: "10s",
-    exec: "submissionBurst",
-  },
-  duplicate_storm: {
-    executor: "per-vu-iterations",
-    vus: 50,
-    iterations: 5,
-    exec: "duplicateIdempotencyStorm",
+    exec: "mediaSignBurst",
   },
   stress_1500: {
     executor: "ramping-vus",
@@ -86,16 +80,21 @@ export const options = {
     active: SCENARIOS[SCENARIO] || SCENARIOS.mixed_peak,
   },
   thresholds: {
-    http_req_failed: ["rate<0.001"], // < 0.1% unexpected failure target
-    http_req_duration: ["p(95)<1000"], // Ordinary API P95 < 1s
-    submission_confirmation_ms: ["p(95)<3000"], // Submission P95 < 3s
+    http_req_failed: ["rate<0.001"],
+    http_req_duration: ["p(95)<1000"],
+    firestore_op_ms: ["p(95)<2000"],
     api_failures: ["rate<0.001"],
   },
 };
 
-function getTokenForVu() {
+function getIdentityForVu() {
   if (!TOKENS.length) return null;
-  return TOKENS[(__VU - 1) % TOKENS.length];
+  // Entries can be either raw ID token strings or { uid, token } objects
+  const entry = TOKENS[(__VU - 1) % TOKENS.length];
+  if (typeof entry === "string") {
+    return { uid: null, token: entry };
+  }
+  return entry;
 }
 
 export function publicVisitor() {
@@ -105,15 +104,18 @@ export function publicVisitor() {
 }
 
 export function authenticatedStudent() {
-  const token = getTokenForVu();
-  if (!token) {
+  const identity = getIdentityForVu();
+  if (!identity || !FIRESTORE_URL || !identity.uid) {
     publicVisitor();
     return;
   }
-  const res = http.get(`${BASE_URL}/api/student/dashboard`, {
-    headers: { Authorization: `Bearer ${token}` },
+
+  const enrollmentId = `${CHALLENGE_ID}_${identity.uid}`;
+  const res = http.get(`${FIRESTORE_URL}/enrollments/${enrollmentId}`, {
+    headers: { Authorization: `Bearer ${identity.token}` },
   });
-  const ok = check(res, { "dashboard 200": (r) => r.status === 200 });
+  firestoreLatency.add(res.timings.duration);
+  const ok = check(res, { "enrollment read 200": (r) => r.status === 200 });
   apiFailures.add(!ok);
   sleep(2);
 }
@@ -126,53 +128,25 @@ export function mixedTraffic() {
   }
 }
 
-export function submissionBurst() {
-  const token = getTokenForVu();
-  if (!token) return;
+export function mediaSignBurst() {
+  const identity = getIdentityForVu();
+  if (!identity) return;
 
-  const key = `k6-burst-${__VU}-${__ITER}`;
   const payload = JSON.stringify({
-    activityDescription: `Load test activity entry for VU ${__VU} iteration ${__ITER}.`,
-    learningSummary: "Automated k6 burst validation.",
-    linkedinPostUrl: `https://www.linkedin.com/posts/k6-${__VU}-${__ITER}`,
-    declaredHashtags: ["#uMENT", "#uLearnSBC", "#AUDERE26"],
-    tasks: [{ title: "k6 Load Test µLearn Task", taskUrl: "", description: "" }],
+    purpose: "submission_evidence",
+    mimeType: "image/webp",
+    fileSize: 220000,
+    originalFilename: `burst-${__VU}-${__ITER}.webp`,
   });
 
-  const res = http.post(`${BASE_URL}/api/submissions`, payload, {
+  const res = http.post(`${BASE_URL}/api/media/sign-upload`, payload, {
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-      "Idempotency-Key": key,
+      Authorization: `Bearer ${identity.token}`,
     },
   });
-  submissionDuration.add(res.timings.duration);
   const ok = check(res, {
-    "submission committed or safe conflict": (r) => r.status === 201 || r.status === 409,
+    "signed upload 201": (r) => r.status === 201,
   });
   apiFailures.add(!ok);
-}
-
-export function duplicateIdempotencyStorm() {
-  const token = getTokenForVu();
-  if (!token) return;
-
-  const stableKey = `k6-idempotent-storm-${__VU}`;
-  const payload = JSON.stringify({
-    activityDescription: `Idempotent storm check VU ${__VU}.`,
-    linkedinPostUrl: `https://www.linkedin.com/posts/k6-idem-${__VU}`,
-    declaredHashtags: ["#uMENT", "#uLearnSBC", "#AUDERE26"],
-    tasks: [{ title: "Idempotency Task", taskUrl: "", description: "" }],
-  });
-
-  const res = http.post(`${BASE_URL}/api/submissions`, payload, {
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-      "Idempotency-Key": stableKey,
-    },
-  });
-  check(res, {
-    "idempotent replay consistent": (r) => r.status === 201 || r.status === 409,
-  });
 }

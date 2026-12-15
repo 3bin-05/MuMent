@@ -12,7 +12,7 @@ export default tseslint.config(
       "node_modules/**",
       "coverage/**",
       "playwright-report/**",
-      "drizzle/**",
+      "backups/**",
     ],
   },
   {

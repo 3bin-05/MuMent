@@ -1,52 +1,37 @@
-# µMENT — Deployment, Monitoring & Disaster Recovery
+# µMENT — Deployment Guide (Firebase + Cloudinary + Cloudflare)
 
-## 1. Deployment Architecture
-µMENT deploys as a single **Cloudflare Worker with Static Assets** (`wrangler.jsonc`).
-- Static frontend (`dist/`) serves from Cloudflare edge CDN with zero Worker CPU invocation.
-- `/api/*` routes execute the Worker via `"run_worker_first": ["/api/*"]`, failing closed if Worker limits are reached.
+## 1. Pre-Deployment Checklist
+1. Separate Firebase projects created for `staging` and `production`.
+2. In Firebase Console -> **Authentication** -> **Sign-in method**, enable **Google**.
+3. In Firebase Console -> **Authentication** -> **Settings** -> **Authorized domains**, add your Cloudflare staging/production custom domains (plus `*.workers.dev` or `*.pages.dev` preview domain if used).
+4. In Firebase Console -> **Firestore Database**, create the `(default)` database in **Standard edition** (recommended region: `asia-south1` Mumbai for lowest latency in India).
+5. In Cloudinary Console -> **Settings** -> **Security**, verify whether **PDF and ZIP files delivery** is enabled if students upload PDF evidence.
 
-## 2. Step-by-Step Deployment
-1. Run quality & security gates:
-   ```bash
-   npm run lint
-   npm run typecheck
-   npm test
-   npm run build
-   npm run check:bundle
-   ```
-2. Create R2 buckets:
-   ```bash
-   npx wrangler r2 bucket create ument-evidence-staging
-   npx wrangler r2 bucket create ument-evidence-prod
-   ```
-3. Apply Drizzle migrations to Turso:
-   ```bash
-   TURSO_DATABASE_URL="libsql://your-prod-db.turso.io" TURSO_AUTH_TOKEN="..." npm run db:migrate
-   ```
-4. Configure Worker encrypted secrets (never commit these):
-   ```bash
-   npx wrangler secret put TURSO_DATABASE_URL --env production
-   npx wrangler secret put TURSO_AUTH_TOKEN --env production
-   npx wrangler secret put WORKOS_CLIENT_ID --env production
-   npx wrangler secret put WORKOS_API_KEY --env production
-   npx wrangler secret put TURNSTILE_SECRET_KEY --env production
-   ```
-5. Deploy:
-   ```bash
-   npx wrangler deploy --env production
-   ```
-6. Provision the first coordinator via `docs/ADMIN_PROVISIONING.md` (normal sign-in -> confirm `role = 'user'` -> manual Turso `UPDATE users SET role = 'admin'`).
+## 2. Deploy Firestore Rules and Indexes
+```bash
+npx firebase login
+npx firebase use <your-firebase-project-id>
+npx firebase deploy --only firestore:rules,firestore:indexes
+```
 
-## 3. Backups & Restoration (RPO <= 1 Hour Target)
-- `.github/workflows/backup.yml` runs hourly (`0 * * * *`) to export a full logical snapshot encrypted with AES-256-GCM (`BACKUP_ENCRYPTION_KEY`) and retains independent artifacts outside Cloudflare/Turso.
-- Always run `npm run backup:export` immediately before any schema migration.
-- To restore to a target database:
-  ```bash
-  TURSO_DATABASE_URL="libsql://target-restore.turso.io" TURSO_AUTH_TOKEN="..." npm run db:migrate
-  RESTORE_DATABASE_URL="libsql://target-restore.turso.io" RESTORE_AUTH_TOKEN="..." BACKUP_ENCRYPTION_KEY="..." npm run backup:restore -- backups/ument-backup-<timestamp>.json.enc
-  ```
-- **R2 Evidence Note**: Database backups preserve R2 `evidence_files` metadata and keys; replicate critical R2 evidence objects independently (e.g. via `rclone` or secondary bucket sync) if physical object redundancy outside the primary Cloudflare account is required.
+## 3. Seed Initial Challenge Document & 30-Day Schedule
+Run outside the browser using a Service Account JSON (`GOOGLE_APPLICATION_CREDENTIALS`) once official programme dates are confirmed:
+```bash
+ENVIRONMENT=production CHALLENGE_START_DATE=YYYY-MM-DD npm run seed:firestore -- --allow-production-challenge
+```
+Never hardcode unconfirmed dates in frontend source code before programme launch.
 
-## 4. Rollback & Infrastructure Contingencies
-- **Application rollback**: `npx wrangler rollback --env production`. Note that rolling back Worker code does not automatically revert database migrations—keep schema migrations backward-compatible.
-- **Paid Contingency**: Cloudflare Workers Free imposes a **10 ms CPU limit per invocation** and **100,000 requests/day**. If staging k6 load testing reveals CPU overruns under burst traffic, upgrade to **Cloudflare Workers Paid ($5/month)** prior to opening registration for 500 participants.
+## 4. Configure Cloudflare Worker Secrets & Deploy
+Update `wrangler.jsonc` `env.production.vars` (`APP_ORIGIN`, `FIREBASE_PROJECT_ID`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`), set your secret, build with production `.env` variables, and deploy:
+```bash
+npx wrangler secret put CLOUDINARY_API_SECRET --env production
+npm run build
+npm run check:bundle
+npx wrangler deploy --env production
+```
+
+## 5. Post-Deploy Verification & Admin Promotion
+1. Visit `/status` and verify `/api/health` returns `operational` for Worker, Firebase project, and Cloudinary signing.
+2. Have the official programme coordinator sign in once via `/login` with Google.
+3. Follow [docs/ADMIN_PROVISIONING.md](docs/ADMIN_PROVISIONING.md) to manually set `role: "admin"` on their verified `users/{uid}` document in Firebase Console.
+4. Upload a test submission evidence image and confirm it resolves only through authenticated `/api/media/authorize-download` signed URLs.

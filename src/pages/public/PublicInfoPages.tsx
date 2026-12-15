@@ -69,7 +69,7 @@ export function AboutPage() {
 
 export function HowItWorksPage() {
   const steps = [
-    "Register for µMENT through Google OAuth (WorkOS AuthKit).",
+    "Register for µMENT through Google Sign-In (Firebase Authentication).",
     "Provide personal details (department, division), your LinkedIn profile URL, and your µ-ID.",
     "Define your personal 30-day goal and expected outcome.",
     "Await personal goal approval from the µLearn SBC review team.",
@@ -265,14 +265,16 @@ export function PrivacyPage() {
       </h1>
       <div className="mt-6 space-y-4 text-sm leading-relaxed text-[#625B70]">
         <p>
-          µMENT collects only the details required to administer AUDERE ’26: your Google/WorkOS
-          verified name and email, academic department and division, µ-ID, LinkedIn profile URL,
-          personal goal, daily activity submissions, and optional supporting evidence.
+          µMENT collects only the details required to administer AUDERE ’26: your Google
+          verified name and email via Firebase Authentication, academic department and division,
+          µ-ID, LinkedIn profile URL, personal goal, daily activity submissions, and optional
+          supporting evidence.
         </p>
         <p>
-          Student profiles and supporting evidence stored in Cloudflare R2 are private and
-          accessible only to the owning participant and authorized µLearn SBC administrators. Public
-          leaderboards or public student profiles are not exposed.
+          Student profiles in Cloud Firestore and supporting evidence stored privately in
+          Cloudinary (authenticated delivery) are accessible only to the owning participant and
+          authorized µLearn SBC administrators. Public leaderboards or public student profiles are
+          not exposed.
         </p>
         <p>
           Authentication tokens and database credentials are never stored in unencrypted public

@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, ChevronDown, ChevronUp, ExternalLink, FileText, Pencil } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, ExternalLink, FileDown, Pencil } from "lucide-react";
+import { doc, getDoc } from "firebase/firestore";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -18,57 +19,38 @@ import {
   ConsistencyCalendar,
   type CalendarSubmissionInfo,
 } from "@/components/student/ConsistencyCalendar";
+import { getFirestoreDb } from "@/lib/firebase/firestore";
 import { useStudentDashboard } from "@/hooks/useStudentDashboard";
 import { useAppAuth } from "@/providers/AuthProvider";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import { authorizePrivateEvidenceDownload } from "@/services/cloudinary.service";
+import {
+  editDailySubmissionInWindow,
+  fetchSubmissionDetail,
+} from "@/services/submission.service";
 import { formatIstDateTime } from "@shared/challenge-time";
+import { isWindowOpen } from "@shared/challenge-time";
 import { parseHashtagInput } from "@shared/validation/schemas";
 
-interface SubmissionListItem {
-  id: string;
-  dayNumber: number;
-  activityDescription: string;
-  learningSummary: string | null;
-  linkedinPostUrl: string;
-  declaredHashtags: string[];
-  additionalEvidenceUrl: string | null;
-  verificationStatus: "pending_review" | "verified" | "rejected";
-  reviewerRemarks: string | null;
-  rejectionReason: string | null;
-  submittedAt: string;
-  lastEditedAt: string | null;
-  tasks: Array<{ id: string; title: string; taskUrl: string | null; description: string | null }>;
-  evidence: Array<{ id: string; originalFilename: string; mimeType: string; fileSize: number }>;
-}
-
 export function CalendarPage() {
-  const { getAccessToken } = useAppAuth();
   const dash = useStudentDashboard();
-  const subsQuery = useQuery({
-    queryKey: ["student", "submissions"],
-    queryFn: () =>
-      apiFetch<{ submissions: SubmissionListItem[] }>("/api/submissions", {
-        getToken: getAccessToken,
-      }),
-  });
 
   const submissionsByDay = useMemo(() => {
     const map = new Map<number, CalendarSubmissionInfo>();
-    for (const s of subsQuery.data?.submissions ?? []) {
+    for (const s of dash.data?.submissions ?? []) {
       map.set(s.dayNumber, {
         id: s.id,
         dayNumber: s.dayNumber,
         activityDescription: s.activityDescription,
         linkedinPostUrl: s.linkedinPostUrl,
         declaredHashtags: s.declaredHashtags,
-        verificationStatus: s.verificationStatus,
+        verificationStatus: s.status,
         reviewerRemarks: s.reviewerRemarks,
         submittedAt: s.submittedAt,
-        tasks: s.tasks,
+        tasks: s.muLearnTasks.map((t) => ({ id: t.id, title: t.title, taskUrl: t.taskUrl })),
       });
     }
     return map;
-  }, [subsQuery.data]);
+  }, [dash.data?.submissions]);
 
   if (dash.isLoading) return <Skeleton className="h-96 w-full rounded-xl" />;
   if (dash.isError || !dash.data) {
@@ -105,17 +87,10 @@ export function CalendarPage() {
 }
 
 export function SubmissionsHistoryPage() {
-  const { getAccessToken } = useAppAuth();
-  const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ["student", "submissions"],
-    queryFn: () =>
-      apiFetch<{ submissions: SubmissionListItem[] }>("/api/submissions", {
-        getToken: getAccessToken,
-      }),
-  });
+  const { data, isLoading, isError, error, refetch } = useStudentDashboard();
 
   if (isLoading) return <Skeleton className="h-80 w-full rounded-xl" />;
-  if (isError) {
+  if (isError || !data) {
     return (
       <StatePanel
         variant="error"
@@ -126,7 +101,7 @@ export function SubmissionsHistoryPage() {
     );
   }
 
-  const list = data?.submissions ?? [];
+  const list = data.submissions;
 
   return (
     <div className="space-y-6">
@@ -152,14 +127,14 @@ export function SubmissionsHistoryPage() {
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="purple">Day {s.dayNumber}</Badge>
-                    <VerificationStatusBadge status={s.verificationStatus} />
+                    <VerificationStatusBadge status={s.status} />
                     <span className="text-xs text-[#898394]">
                       {formatIstDateTime(s.submittedAt)}
                     </span>
                   </div>
                   <p className="line-clamp-2 text-sm text-[#181322]">{s.activityDescription}</p>
                   <p className="text-xs text-[#625B70]">
-                    µLearn Tasks: {s.tasks.map((t) => t.title).join(", ")}
+                    µLearn Tasks: {s.muLearnTasks.map((t) => t.title).join(", ")}
                   </p>
                 </div>
                 <Button asChild variant="outline" size="sm" className="shrink-0">
@@ -174,27 +149,34 @@ export function SubmissionsHistoryPage() {
   );
 }
 
-interface SubmissionDetailResponse {
-  submission: SubmissionListItem;
-  tasks: Array<{ id: string; title: string; taskUrl: string | null; description: string | null }>;
-  revisions: Array<{ id: string; version: number; activityDescription: string; createdAt: string }>;
-  evidence: Array<{ id: string; originalFilename: string; mimeType: string; fileSize: number }>;
-  verificationLogs: Array<{ id: string; decision: string; remarks: string | null; createdAt: string }>;
-  daySchedule: { activityDate: string; submissionOpenAt: string; effectiveCloseAt: string } | null;
-  canEdit: boolean;
-}
-
 export function SubmissionDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { getAccessToken } = useAppAuth();
+  const { user, getAccessToken } = useAppAuth();
+  const dash = useStudentDashboard();
   const queryClient = useQueryClient();
 
-  const { data, isLoading, isError, error, refetch } = useQuery({
+  const { data: sub, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["student", "submission", id],
-    queryFn: () =>
-      apiFetch<SubmissionDetailResponse>(`/api/submissions/${id}`, {
-        getToken: getAccessToken,
-      }),
+    queryFn: async () => {
+      const db = getFirestoreDb();
+      if (!db || !id) throw new Error("Missing submission identifier.");
+      const detail = await fetchSubmissionDetail(db, id);
+      if (!detail) throw new Error("Submission not found.");
+      const evDocs = await Promise.all(
+        detail.evidenceIds.map((eid) => getDoc(doc(db, "evidence", eid)))
+      );
+      const evidence = evDocs
+        .filter((e) => e.exists())
+        .map((e) => {
+          const raw = e.data() as Record<string, unknown>;
+          return {
+            id: e.id,
+            originalFilename: String(raw["originalFilename"] ?? "evidence"),
+            bytes: Number(raw["bytes"] ?? 0),
+          };
+        });
+      return { detail, evidence };
+    },
     enabled: Boolean(id),
   });
 
@@ -206,16 +188,16 @@ export function SubmissionDetailPage() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (data?.submission) {
-      setActivityDescription(data.submission.activityDescription);
-      setLearningSummary(data.submission.learningSummary ?? "");
-      setLinkedinPostUrl(data.submission.linkedinPostUrl);
-      setHashtagsText(data.submission.declaredHashtags.join(" "));
+    if (sub?.detail) {
+      setActivityDescription(sub.detail.activityDescription);
+      setLearningSummary(sub.detail.learningSummary ?? "");
+      setLinkedinPostUrl(sub.detail.linkedinPostUrl);
+      setHashtagsText(sub.detail.declaredHashtags.join(" "));
     }
-  }, [data?.submission]);
+  }, [sub?.detail]);
 
-  if (isLoading) return <Skeleton className="h-96 w-full rounded-xl" />;
-  if (isError || !data) {
+  if (isLoading || dash.isLoading) return <Skeleton className="h-96 w-full rounded-xl" />;
+  if (isError || !sub || !dash.data) {
     return (
       <StatePanel
         variant="error"
@@ -226,34 +208,55 @@ export function SubmissionDetailPage() {
     );
   }
 
-  const { submission, tasks, revisions, evidence, verificationLogs, daySchedule, canEdit } = data;
+  const { detail, evidence } = sub;
+  const daySchedule = dash.data.schedule.find((d) => d.id === detail.dayId) ?? null;
+  const canEdit = Boolean(
+    daySchedule && isWindowOpen(daySchedule, Date.now()) && detail.status !== "verified"
+  );
+
+  const handleOpenEvidence = async (evidenceId: string) => {
+    try {
+      const res = await authorizePrivateEvidenceDownload({
+        getIdToken: getAccessToken,
+        evidenceId,
+      });
+      window.open(res.downloadUrl, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not authorize evidence access.");
+    }
+  };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const db = getFirestoreDb();
+    if (!db || !user || !dash.data) return;
     setSaving(true);
     try {
-      await apiFetch(`/api/submissions/${submission.id}`, {
-        method: "PATCH",
-        getToken: getAccessToken,
-        body: JSON.stringify({
+      await editDailySubmissionInWindow({
+        db,
+        uid: user.id,
+        submissionId: detail.id,
+        challenge: dash.data.challenge,
+        schedule: dash.data.schedule,
+        input: {
           activityDescription: activityDescription.trim(),
           learningSummary: learningSummary.trim(),
           linkedinPostUrl: linkedinPostUrl.trim(),
           declaredHashtags: parseHashtagInput(hashtagsText),
-          tasks: tasks.map((t) => ({
+          tasks: detail.muLearnTasks.map((t) => ({
             title: t.title,
             taskUrl: t.taskUrl ?? "",
             description: t.description ?? "",
           })),
-          additionalEvidenceUrl: submission.additionalEvidenceUrl ?? "",
-        }),
+          additionalEvidenceUrl: detail.additionalEvidenceUrl ?? "",
+        },
       });
       toast.success("Submission updated within open window.");
       setEditing(false);
       await queryClient.invalidateQueries({ queryKey: ["student"] });
       await refetch();
     } catch (err) {
-      toast.error(err instanceof ApiClientError ? err.message : "Failed to update submission.");
+      toast.error(err instanceof Error ? err.message : "Failed to update submission.");
     } finally {
       setSaving(false);
     }
@@ -271,15 +274,13 @@ export function SubmissionDetailPage() {
           </Button>
           <div>
             <h1 className="font-heading text-2xl font-bold text-[#181322]">
-              Day {submission.dayNumber} Submission
+              Day {detail.dayNumber} Submission
             </h1>
-            {daySchedule && (
-              <p className="text-xs text-[#625B70]">Activity date: {daySchedule.activityDate}</p>
-            )}
+            <p className="text-xs text-[#625B70]">Activity date: {detail.activityDate}</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <VerificationStatusBadge status={submission.verificationStatus} />
+          <VerificationStatusBadge status={detail.status} />
           {canEdit && !editing && (
             <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
               <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
@@ -289,12 +290,12 @@ export function SubmissionDetailPage() {
         </div>
       </div>
 
-      {submission.reviewerRemarks && (
+      {detail.reviewerRemarks && (
         <Card className="border-[#E7E0F0] bg-[#F9F7FD]">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm">Administrator Remarks</CardTitle>
           </CardHeader>
-          <CardContent className="text-sm text-[#181322]">{submission.reviewerRemarks}</CardContent>
+          <CardContent className="text-sm text-[#181322]">{detail.reviewerRemarks}</CardContent>
         </Card>
       )}
 
@@ -360,15 +361,15 @@ export function SubmissionDetailPage() {
               <CardTitle className="text-base">Personal Goal Activity</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 text-sm text-[#625B70]">
-              <p className="whitespace-pre-wrap text-[#181322]">{submission.activityDescription}</p>
-              {submission.learningSummary && (
+              <p className="whitespace-pre-wrap text-[#181322]">{detail.activityDescription}</p>
+              {detail.learningSummary && (
                 <div>
                   <p className="text-xs font-semibold text-[#181322]">Learning summary</p>
-                  <p className="mt-1">{submission.learningSummary}</p>
+                  <p className="mt-1">{detail.learningSummary}</p>
                 </div>
               )}
               <p className="text-xs text-[#898394]">
-                Submitted: {formatIstDateTime(submission.submittedAt)}
+                Submitted: {formatIstDateTime(detail.submittedAt)}
               </p>
             </CardContent>
           </Card>
@@ -381,7 +382,7 @@ export function SubmissionDetailPage() {
               <div>
                 <p className="text-xs font-semibold text-[#181322]">Completed µLearn tasks</p>
                 <ul className="mt-1.5 space-y-1.5">
-                  {tasks.map((t) => (
+                  {detail.muLearnTasks.map((t) => (
                     <li
                       key={t.id}
                       className="flex items-center justify-between rounded-lg border border-[#E7E0F0] px-3 py-2 text-xs"
@@ -405,16 +406,16 @@ export function SubmissionDetailPage() {
               <div>
                 <p className="text-xs font-semibold text-[#181322]">LinkedIn Post</p>
                 <a
-                  href={submission.linkedinPostUrl}
+                  href={detail.linkedinPostUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mt-1 inline-flex items-center gap-1 text-xs text-[#6D28D9] hover:underline break-all"
                 >
-                  {submission.linkedinPostUrl}
+                  {detail.linkedinPostUrl}
                   <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
                 </a>
                 <div className="mt-2 flex flex-wrap gap-1.5">
-                  {submission.declaredHashtags.map((tag) => (
+                  {detail.declaredHashtags.map((tag) => (
                     <Badge key={tag} variant="purple">
                       {tag}
                     </Badge>
@@ -424,21 +425,21 @@ export function SubmissionDetailPage() {
 
               {evidence.length > 0 && (
                 <div>
-                  <p className="text-xs font-semibold text-[#181322]">Attached Private Evidence</p>
+                  <p className="text-xs font-semibold text-[#181322]">
+                    Attached Private Evidence (Cloudinary)
+                  </p>
                   <div className="mt-1.5 space-y-1.5">
                     {evidence.map((ev) => (
-                      <div
+                      <Button
                         key={ev.id}
-                        className="flex items-center justify-between rounded-lg border border-[#E7E0F0] px-3 py-2 text-xs"
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void handleOpenEvidence(ev.id)}
                       >
-                        <span className="flex items-center gap-2 text-[#181322]">
-                          <FileText className="h-3.5 w-3.5 text-[#6D28D9]" aria-hidden="true" />
-                          {ev.originalFilename}
-                        </span>
-                        <span className="text-[#898394]">
-                          {Math.round(ev.fileSize / 1024)} KB
-                        </span>
-                      </div>
+                        <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
+                        Open {ev.originalFilename} ({Math.round(ev.bytes / 1024)} KB)
+                      </Button>
                     ))}
                   </div>
                 </div>
@@ -448,78 +449,49 @@ export function SubmissionDetailPage() {
         </div>
       )}
 
-      {(revisions.length > 0 || verificationLogs.length > 0) && (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Revision History</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2 text-xs text-[#625B70]">
-              {revisions.map((r) => (
-                <div key={r.id} className="rounded-lg border border-[#E7E0F0] p-3">
-                  <p className="font-semibold text-[#181322]">
-                    Version {r.version} · {formatIstDateTime(r.createdAt)}
-                  </p>
-                  <p className="mt-1 line-clamp-2">{r.activityDescription}</p>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Verification Log</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2 text-xs text-[#625B70]">
-              {verificationLogs.length === 0 ? (
-                <p>No reviewer decisions recorded yet.</p>
-              ) : (
-                verificationLogs.map((l) => (
-                  <div key={l.id} className="rounded-lg border border-[#E7E0F0] p-3">
-                    <p className="font-semibold text-[#181322]">
-                      Decision: {l.decision.toUpperCase()} · {formatIstDateTime(l.createdAt)}
-                    </p>
-                    {l.remarks && <p className="mt-1">{l.remarks}</p>}
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
-        </div>
+      {detail.revisions.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Revision History</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-xs text-[#625B70]">
+            {detail.revisions.map((r) => (
+              <div key={r.version} className="rounded-lg border border-[#E7E0F0] p-3">
+                <p className="font-semibold text-[#181322]">
+                  Version {r.version} · {formatIstDateTime(r.editedAt)}
+                </p>
+                <p className="mt-1 line-clamp-2">{r.activityDescription}</p>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
       )}
     </div>
   );
 }
 
 export function ProfilePage() {
-  const { user, studentProfile, getAccessToken } = useAppAuth();
+  const { user, studentProfile } = useAppAuth();
   const dash = useStudentDashboard();
-  const subsQuery = useQuery({
-    queryKey: ["student", "submissions"],
-    queryFn: () =>
-      apiFetch<{ submissions: SubmissionListItem[] }>("/api/submissions", {
-        getToken: getAccessToken,
-      }),
-  });
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const submissionsByDay = useMemo(() => {
     const map = new Map<number, CalendarSubmissionInfo>();
-    for (const s of subsQuery.data?.submissions ?? []) {
+    for (const s of dash.data?.submissions ?? []) {
       map.set(s.dayNumber, {
         id: s.id,
         dayNumber: s.dayNumber,
         activityDescription: s.activityDescription,
         linkedinPostUrl: s.linkedinPostUrl,
         declaredHashtags: s.declaredHashtags,
-        verificationStatus: s.verificationStatus,
+        verificationStatus: s.status,
         reviewerRemarks: s.reviewerRemarks,
         submittedAt: s.submittedAt,
-        tasks: s.tasks,
+        tasks: s.muLearnTasks.map((t) => ({ id: t.id, title: t.title, taskUrl: t.taskUrl })),
       });
     }
     return map;
-  }, [subsQuery.data]);
+  }, [dash.data?.submissions]);
 
   if (dash.isLoading) return <Skeleton className="h-96 w-full rounded-xl" />;
   if (dash.isError || !dash.data) {
@@ -533,12 +505,10 @@ export function ProfilePage() {
     );
   }
 
-  const { goal, consistency } = dash.data;
-  const list = subsQuery.data?.submissions ?? [];
+  const { goal, consistency, submissions } = dash.data;
 
   return (
     <div className="space-y-6">
-      {/* Header identity card */}
       <Card>
         <CardContent className="flex flex-col justify-between gap-6 p-6 sm:flex-row sm:items-center">
           <div className="flex items-center gap-4">
@@ -562,6 +532,12 @@ export function ProfilePage() {
                 <span>
                   <strong className="text-[#181322]">µ-ID:</strong> {studentProfile?.muId}
                 </span>
+                {studentProfile?.contactNumber && (
+                  <span>
+                    <strong className="text-[#181322]">Contact:</strong>{" "}
+                    {studentProfile.contactNumber}
+                  </span>
+                )}
                 {studentProfile?.linkedinUrl && (
                   <a
                     href={studentProfile.linkedinUrl}
@@ -585,7 +561,6 @@ export function ProfilePage() {
         </CardContent>
       </Card>
 
-      {/* Metrics grid */}
       <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
         {[
           { label: "Current Streak", val: `${consistency.currentStreak}d` },
@@ -606,7 +581,6 @@ export function ProfilePage() {
         ))}
       </div>
 
-      {/* Goal & Progress */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between gap-2">
@@ -631,7 +605,6 @@ export function ProfilePage() {
         </CardContent>
       </Card>
 
-      {/* Interactive 30-day calendar */}
       <Card>
         <CardHeader>
           <CardTitle className="text-base">30-Day Consistency Map</CardTitle>
@@ -641,7 +614,6 @@ export function ProfilePage() {
         </CardContent>
       </Card>
 
-      {/* Expandable Activity Timeline */}
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Complete Activity Timeline</CardTitle>
@@ -650,10 +622,10 @@ export function ProfilePage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          {list.length === 0 ? (
+          {submissions.length === 0 ? (
             <p className="text-sm text-[#898394]">No daily activities logged yet.</p>
           ) : (
-            list.map((s) => {
+            submissions.map((s) => {
               const open = expandedId === s.id;
               return (
                 <div key={s.id} className="rounded-xl border border-[#E7E0F0] bg-white">
@@ -664,9 +636,9 @@ export function ProfilePage() {
                   >
                     <div className="flex flex-wrap items-center gap-2.5">
                       <Badge variant="purple">Day {s.dayNumber}</Badge>
-                      <VerificationStatusBadge status={s.verificationStatus} />
+                      <VerificationStatusBadge status={s.status} />
                       <span className="text-sm font-medium text-[#181322]">
-                        {s.tasks[0]?.title ?? "µLearn Task"}
+                        {s.muLearnTasks[0]?.title ?? "µLearn Task"}
                       </span>
                     </div>
                     {open ? (
@@ -681,7 +653,7 @@ export function ProfilePage() {
                       <div>
                         <p className="text-xs font-semibold text-[#181322]">µLearn Tasks</p>
                         <ul className="mt-1 list-disc pl-5 text-xs">
-                          {s.tasks.map((t) => (
+                          {s.muLearnTasks.map((t) => (
                             <li key={t.id}>{t.title}</li>
                           ))}
                         </ul>

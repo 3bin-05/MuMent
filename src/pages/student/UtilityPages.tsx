@@ -18,10 +18,16 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatePanel } from "@/components/shared/StatePanel";
 import { EligibilityBadge } from "@/components/shared/StatusBadge";
+import { getFirestoreDb } from "@/lib/firebase/firestore";
 import { useStudentDashboard } from "@/hooks/useStudentDashboard";
 import { useAppAuth } from "@/providers/AuthProvider";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import { uploadMediaToCloudinary } from "@/services/cloudinary.service";
+import {
+  fetchStudentNotifications,
+  markStudentNotificationRead,
+} from "@/services/dashboard.service";
 import { optimizeImageForUpload } from "@/services/imageOptimization";
+import { updateStudentProfileDetails } from "@/services/user.service";
 import {
   DEFAULT_ELIGIBLE_DEPARTMENTS,
   DEFAULT_ELIGIBLE_DIVISIONS,
@@ -37,7 +43,9 @@ export function ProfileEditPage() {
   const [division, setDivision] = useState(studentProfile?.division ?? "");
   const [academicYear, setAcademicYear] = useState(studentProfile?.academicYear ?? "");
   const [linkedinUrl, setLinkedinUrl] = useState(studentProfile?.linkedinUrl ?? "");
+  const [contactNumber, setContactNumber] = useState(studentProfile?.contactNumber ?? "");
   const [avatarEvidenceId, setAvatarEvidenceId] = useState<string | null>(null);
+  const [avatarSecureUrl, setAvatarSecureUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const departments = challenge?.config.eligibleDepartments ?? [...DEFAULT_ELIGIBLE_DEPARTMENTS];
@@ -45,33 +53,19 @@ export function ProfileEditPage() {
 
   const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    const db = getFirestoreDb();
+    if (!file || !db || !user?.id) return;
     try {
       const opt = await optimizeImageForUpload(file, "profile_avatar");
-      const auth = await apiFetch<{ evidenceId: string; uploadUrl: string }>(
-        "/api/evidence/authorize",
-        {
-          method: "POST",
-          getToken: getAccessToken,
-          body: JSON.stringify({
-            purpose: "profile_avatar",
-            mimeType: opt.type,
-            fileSize: opt.size,
-            originalFilename: opt.name,
-          }),
-        }
-      );
-      const token = await getAccessToken();
-      const res = await fetch(auth.uploadUrl, {
-        method: "PUT",
-        headers: {
-          "Content-Type": opt.type,
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: await opt.arrayBuffer(),
+      const uploaded = await uploadMediaToCloudinary({
+        db,
+        uid: user.id,
+        getIdToken: getAccessToken,
+        file: opt,
+        purpose: "profile_avatar",
       });
-      if (!res.ok) throw new Error("Upload failed.");
-      setAvatarEvidenceId(auth.evidenceId);
+      setAvatarEvidenceId(uploaded.evidenceId);
+      setAvatarSecureUrl(uploaded.secureUrl);
       toast.success("New profile picture uploaded. Save changes to apply.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not upload picture.");
@@ -80,25 +74,31 @@ export function ProfileEditPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const db = getFirestoreDb();
+    if (!db || !user || !studentProfile) return;
     setSaving(true);
     try {
-      await apiFetch("/api/me", {
-        method: "PATCH",
-        getToken: getAccessToken,
-        body: JSON.stringify({
+      await updateStudentProfileDetails({
+        db,
+        uid: user.id,
+        email: user.email,
+        muId: studentProfile.muId,
+        avatarUrlOverride: avatarSecureUrl,
+        input: {
           fullName: fullName.trim(),
           department,
           division,
           academicYear: academicYear.trim(),
           linkedinUrl: linkedinUrl.trim(),
+          contactNumber: contactNumber.trim(),
           ...(avatarEvidenceId ? { avatarEvidenceId } : {}),
-        }),
+        },
       });
       await refreshSession();
       toast.success("Profile updated.");
       navigate("/student/profile");
     } catch (err) {
-      toast.error(err instanceof ApiClientError ? err.message : "Unable to update profile.");
+      toast.error(err instanceof Error ? err.message : "Unable to update profile.");
     } finally {
       setSaving(false);
     }
@@ -191,6 +191,17 @@ export function ProfileEditPage() {
             </div>
 
             <div className="space-y-1.5">
+              <Label htmlFor="pe-contact">Phone / WhatsApp contact number</Label>
+              <Input
+                id="pe-contact"
+                type="tel"
+                value={contactNumber}
+                onChange={(e) => setContactNumber(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="space-y-1.5">
               <Label>Update profile photo</Label>
               <div>
                 <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#E7E0F0] bg-white px-4 py-2 text-sm font-medium hover:bg-[#F9F7FD]">
@@ -222,37 +233,24 @@ export function ProfileEditPage() {
 }
 
 export function NotificationsPage() {
-  const { getAccessToken, refreshSession } = useAppAuth();
+  const { user, refreshSession } = useAppAuth();
   const queryClient = useQueryClient();
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["student", "notifications"],
-    queryFn: () =>
-      apiFetch<{
-        notifications: Array<{
-          id: string;
-          type: string;
-          title: string;
-          message: string;
-          isRead: boolean;
-          createdAt: string;
-        }>;
-        announcements: Array<{
-          id: string;
-          title: string;
-          body: string;
-          priority: string;
-          publishedAt: string | null;
-        }>;
-      }>("/api/notifications", { getToken: getAccessToken }),
+    queryKey: ["student", "notifications", user?.id],
+    queryFn: async () => {
+      const db = getFirestoreDb();
+      if (!db || !user?.id) throw new Error("Not signed in");
+      return fetchStudentNotifications(db, user.id);
+    },
+    enabled: Boolean(user?.id),
   });
 
   const markRead = async (id: string) => {
+    const db = getFirestoreDb();
+    if (!db || !user?.id) return;
     try {
-      await apiFetch(`/api/notifications/${id}`, {
-        method: "PATCH",
-        getToken: getAccessToken,
-      });
+      await markStudentNotificationRead(db, user.id, id);
       await queryClient.invalidateQueries({ queryKey: ["student", "notifications"] });
       await refreshSession();
     } catch {
@@ -371,7 +369,7 @@ export function ResultPage() {
           AUDERE ’26 Programme Result
         </h1>
         <p className="text-sm text-[#625B70]">
-          Authoritative completion eligibility computed from verified database records.
+          Authoritative completion eligibility computed from verified Firestore records.
         </p>
       </div>
 

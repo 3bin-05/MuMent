@@ -28,70 +28,46 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatePanel } from "@/components/shared/StatePanel";
 import { VerificationStatusBadge } from "@/components/shared/StatusBadge";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import { getFirestoreDb } from "@/lib/firebase/firestore";
 import { useAppAuth } from "@/providers/AuthProvider";
+import {
+  fetchAdminSubmissionDetail,
+  fetchAdminSubmissionsQueue,
+  reviewAdminSubmission,
+} from "@/services/admin.service";
+import { authorizePrivateEvidenceDownload } from "@/services/cloudinary.service";
 import { REJECTION_REASON_TEMPLATES } from "@shared/constants/programme";
 import { formatIstDateTime } from "@shared/challenge-time";
 import type { ReviewChecklist } from "@shared/types/domain";
 
-interface QueueSubmissionItem {
-  submission: {
-    id: string;
-    dayNumber: number;
-    activityDescription: string;
-    linkedinPostUrl: string;
-    verificationStatus: "pending_review" | "verified" | "rejected";
-    submittedAt: string;
-  };
-  tasks: Array<{ id: string; title: string }>;
-  student: {
-    fullName: string | null;
-    email: string;
-    department: string | null;
-    division: string | null;
-    muId: string | null;
-  };
-  flags: {
-    duplicateLinkedinUrl: boolean;
-  };
-}
-
 export function AdminSubmissionsQueuePage() {
-  const { getAccessToken } = useAppAuth();
   const [statusFilter, setStatusFilter] = useState("pending_review");
   const [dayFilter, setDayFilter] = useState("all");
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-
-  const params = new URLSearchParams({
-    status: statusFilter,
-    page: String(page),
-    pageSize: "25",
-  });
-  if (dayFilter !== "all") params.set("dayNumber", dayFilter);
-  if (search.trim()) params.set("q", search.trim());
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["admin", "submissions", params.toString()],
-    queryFn: () =>
-      apiFetch<{
-        items: QueueSubmissionItem[];
-        pagination: { page: number; totalPages: number; total: number };
-      }>(`/api/admin/submissions?${params.toString()}`, { getToken: getAccessToken }),
+    queryKey: ["admin", "submissions", statusFilter, dayFilter, search],
+    queryFn: async () => {
+      const db = getFirestoreDb();
+      if (!db) throw new Error("Firestore not initialized.");
+      return fetchAdminSubmissionsQueue(db, {
+        status: statusFilter,
+        dayNumber: dayFilter !== "all" ? Number(dayFilter) : undefined,
+        search,
+      });
+    },
   });
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="font-heading text-2xl font-bold text-[#181322]">
-            Daily Submission Review Queue
-          </h1>
-          <p className="text-sm text-[#625B70]">
-            Every daily update requires individual inspection of activity, µLearn task, LinkedIn
-            post, and hashtags.
-          </p>
-        </div>
+      <div>
+        <h1 className="font-heading text-2xl font-bold text-[#181322]">
+          Daily Submission Review Queue
+        </h1>
+        <p className="text-sm text-[#625B70]">
+          Every daily update requires individual inspection of activity, µLearn task, LinkedIn
+          post, and hashtags.
+        </p>
       </div>
 
       <Card>
@@ -99,18 +75,9 @@ export function AdminSubmissionsQueuePage() {
           <Input
             placeholder="Filter by student name, email, or µ-ID..."
             value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => setSearch(e.target.value)}
           />
-          <Select
-            value={statusFilter}
-            onValueChange={(v) => {
-              setStatusFilter(v);
-              setPage(1);
-            }}
-          >
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
             <SelectTrigger>
               <SelectValue />
             </SelectTrigger>
@@ -118,16 +85,10 @@ export function AdminSubmissionsQueuePage() {
               <SelectItem value="pending_review">Pending review</SelectItem>
               <SelectItem value="verified">Verified</SelectItem>
               <SelectItem value="rejected">Rejected</SelectItem>
-              <SelectItem value="all">All (unreviewed first)</SelectItem>
+              <SelectItem value="all">All</SelectItem>
             </SelectContent>
           </Select>
-          <Select
-            value={dayFilter}
-            onValueChange={(v) => {
-              setDayFilter(v);
-              setPage(1);
-            }}
-          >
+          <Select value={dayFilter} onValueChange={setDayFilter}>
             <SelectTrigger>
               <SelectValue placeholder="All days" />
             </SelectTrigger>
@@ -152,7 +113,7 @@ export function AdminSubmissionsQueuePage() {
           description="Retry fetching submissions."
           onRetry={() => void refetch()}
         />
-      ) : data.items.length === 0 ? (
+      ) : data.length === 0 ? (
         <StatePanel
           variant="empty"
           title="Review queue is empty"
@@ -160,13 +121,13 @@ export function AdminSubmissionsQueuePage() {
         />
       ) : (
         <div className="space-y-3">
-          {data.items.map(({ submission, tasks, student, flags }) => (
+          {data.map(({ submission, student, flags }) => (
             <Card key={submission.id}>
               <CardContent className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center">
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="purple">Day {submission.dayNumber}</Badge>
-                    <VerificationStatusBadge status={submission.verificationStatus} />
+                    <VerificationStatusBadge status={submission.status} />
                     {flags.duplicateLinkedinUrl && (
                       <Badge variant="warning">
                         <AlertTriangle className="h-3 w-3" aria-hidden="true" />
@@ -174,14 +135,15 @@ export function AdminSubmissionsQueuePage() {
                       </Badge>
                     )}
                     <span className="text-xs text-[#898394]">
-                      {student.fullName} · {student.muId} · {formatIstDateTime(submission.submittedAt)}
+                      {student.fullName} · {student.muId} ·{" "}
+                      {formatIstDateTime(submission.submittedAt)}
                     </span>
                   </div>
                   <p className="line-clamp-2 text-sm text-[#181322]">
                     {submission.activityDescription}
                   </p>
                   <p className="text-xs text-[#625B70]">
-                    µLearn: {tasks.map((t) => t.title).join(", ")}
+                    µLearn: {submission.muLearnTasks.map((t) => t.title).join(", ")}
                   </p>
                 </div>
                 <Button asChild size="sm" className="shrink-0">
@@ -194,43 +156,6 @@ export function AdminSubmissionsQueuePage() {
       )}
     </div>
   );
-}
-
-interface SubmissionReviewDetailPayload {
-  challenge: { requiredHashtags: string[] };
-  submission: {
-    id: string;
-    dayNumber: number;
-    activityDescription: string;
-    learningSummary: string | null;
-    linkedinPostUrl: string;
-    declaredHashtags: string[];
-    additionalEvidenceUrl: string | null;
-    verificationStatus: "pending_review" | "verified" | "rejected";
-    reviewerRemarks: string | null;
-    reviewChecklist: ReviewChecklist | null;
-    submittedAt: string;
-    version: number;
-  };
-  student: {
-    id: string;
-    fullName: string | null;
-    email: string;
-    department: string | null;
-    division: string | null;
-    muId: string | null;
-    linkedinUrl: string | null;
-  };
-  goal: { title: string; description: string; expectedOutcome: string } | null;
-  tasks: Array<{ id: string; title: string; taskUrl: string | null; description: string | null }>;
-  evidence: Array<{ id: string; originalFilename: string; mimeType: string; fileSize: number }>;
-  suspiciousIndicators: {
-    reusedLinkedinUrlSameParticipant: boolean;
-    sharedLinkedinUrlAcrossParticipants: boolean;
-    repeatedActivityDescription: boolean;
-    missingRequiredHashtags: boolean;
-  };
-  nextPendingSubmissionId: string | null;
 }
 
 const DEFAULT_CHECKLIST: ReviewChecklist = {
@@ -246,17 +171,18 @@ const DEFAULT_CHECKLIST: ReviewChecklist = {
 
 export function AdminSubmissionDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { getAccessToken } = useAppAuth();
+  const { user, getAccessToken } = useAppAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const remarksRef = useRef<HTMLTextAreaElement | null>(null);
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["admin", "submission", id],
-    queryFn: () =>
-      apiFetch<SubmissionReviewDetailPayload>(`/api/admin/submissions/${id}`, {
-        getToken: getAccessToken,
-      }),
+    queryFn: async () => {
+      const db = getFirestoreDb();
+      if (!db || !id) throw new Error("Missing submission ID.");
+      return fetchAdminSubmissionDetail(db, id);
+    },
     enabled: Boolean(id),
   });
 
@@ -272,28 +198,21 @@ export function AdminSubmissionDetailPage() {
     }
   }, [data?.submission]);
 
-  const handleDownloadEvidence = async (evidenceId: string, filename: string) => {
+  const handleOpenEvidence = async (evidenceId: string) => {
     try {
-      const token = await getAccessToken();
-      const res = await fetch(`/api/evidence/${evidenceId}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      const res = await authorizePrivateEvidenceDownload({
+        getIdToken: getAccessToken,
+        evidenceId,
       });
-      if (!res.ok) throw new Error("Unable to retrieve evidence file.");
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.target = "_blank";
-      a.download = filename;
-      a.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+      window.open(res.downloadUrl, "_blank", "noopener,noreferrer");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Evidence access failed.");
+      toast.error(err instanceof Error ? err.message : "Evidence access authorization failed.");
     }
   };
 
   const submitDecision = async (decision: "verified" | "rejected") => {
-    if (!data) return;
+    const db = getFirestoreDb();
+    if (!data || !db || !user) return;
     if (decision === "rejected" && remarks.trim().length < 5) {
       toast.error("Rejection requires meaningful remarks (min 5 characters).");
       remarksRef.current?.focus();
@@ -302,16 +221,18 @@ export function AdminSubmissionDetailPage() {
 
     setSubmitting(true);
     try {
-      await apiFetch(`/api/admin/submissions/${data.submission.id}`, {
-        method: "PATCH",
-        getToken: getAccessToken,
-        body: JSON.stringify({
+      await reviewAdminSubmission({
+        db,
+        adminUid: user.id,
+        adminEmail: user.email,
+        submissionId: data.submission.id,
+        input: {
           decision,
           remarks: remarks.trim(),
           rejectionReason: decision === "rejected" ? remarks.trim() : "",
           checklist,
           version: data.submission.version,
-        }),
+        },
       });
       await queryClient.invalidateQueries({ queryKey: ["admin"] });
       toast.success(
@@ -323,11 +244,12 @@ export function AdminSubmissionDetailPage() {
         navigate("/admin/submissions");
       }
     } catch (err) {
-      if (err instanceof ApiClientError && err.status === 409) {
+      const msg = err instanceof Error ? err.message : "Failed to save review.";
+      if (msg.includes("CONCURRENT_REVIEW")) {
         toast.error("Submission was modified concurrently. Refreshing latest record.");
         await refetch();
       } else {
-        toast.error(err instanceof ApiClientError ? err.message : "Failed to save review.");
+        toast.error(msg);
       }
     } finally {
       setSubmitting(false);
@@ -346,8 +268,15 @@ export function AdminSubmissionDetailPage() {
     );
   }
 
-  const { challenge, submission, student, goal, tasks, evidence, suspiciousIndicators, nextPendingSubmissionId } =
-    data;
+  const {
+    challenge,
+    submission,
+    student,
+    goal,
+    evidence,
+    suspiciousIndicators,
+    nextPendingSubmissionId,
+  } = data;
 
   const hasFlags = Object.values(suspiciousIndicators).some(Boolean);
 
@@ -371,7 +300,7 @@ export function AdminSubmissionDetailPage() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <VerificationStatusBadge status={submission.verificationStatus} />
+          <VerificationStatusBadge status={submission.status} />
           {nextPendingSubmissionId && (
             <Button asChild variant="outline" size="sm">
               <Link to={`/admin/submissions/${nextPendingSubmissionId}`}>
@@ -399,9 +328,6 @@ export function AdminSubmissionDetailPage() {
             {suspiciousIndicators.sharedLinkedinUrlAcrossParticipants && (
               <li>This LinkedIn post URL also appears in another participant’s submission.</li>
             )}
-            {suspiciousIndicators.repeatedActivityDescription && (
-              <li>Identical personal activity description found in an earlier submission.</li>
-            )}
             {suspiciousIndicators.missingRequiredHashtags && (
               <li>One or more required official hashtags are missing from declared hashtags.</li>
             )}
@@ -410,7 +336,6 @@ export function AdminSubmissionDetailPage() {
       )}
 
       <div className="grid gap-6 lg:grid-cols-2">
-        {/* Student Identity */}
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Student Identity Panel</CardTitle>
@@ -431,13 +356,13 @@ export function AdminSubmissionDetailPage() {
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 text-[#6D28D9] hover:underline"
               >
-                Participant LinkedIn Profile <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                Participant LinkedIn Profile{" "}
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               </a>
             )}
           </CardContent>
         </Card>
 
-        {/* LinkedIn Verification Panel */}
         <Card>
           <CardHeader>
             <CardTitle className="text-base">LinkedIn Verification Panel</CardTitle>
@@ -471,7 +396,6 @@ export function AdminSubmissionDetailPage() {
           </CardContent>
         </Card>
 
-        {/* Personal Goal & Activity Panel */}
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Personal Goal &amp; Activity</CardTitle>
@@ -486,17 +410,19 @@ export function AdminSubmissionDetailPage() {
             )}
             {evidence.length > 0 && (
               <div className="space-y-2 border-t border-[#E7E0F0] pt-3">
-                <p className="text-xs font-semibold text-[#181322]">Supporting Evidence (Private R2)</p>
+                <p className="text-xs font-semibold text-[#181322]">
+                  Supporting Evidence (Private Cloudinary)
+                </p>
                 {evidence.map((ev) => (
                   <Button
                     key={ev.id}
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => void handleDownloadEvidence(ev.id, ev.originalFilename)}
+                    onClick={() => void handleOpenEvidence(ev.id)}
                   >
                     <FileDown className="h-4 w-4" aria-hidden="true" />
-                    Inspect {ev.originalFilename} ({Math.round(ev.fileSize / 1024)} KB)
+                    Inspect {ev.originalFilename} ({Math.round(ev.bytes / 1024)} KB)
                   </Button>
                 ))}
               </div>
@@ -514,14 +440,13 @@ export function AdminSubmissionDetailPage() {
           </CardContent>
         </Card>
 
-        {/* µLearn Verification Panel */}
         <Card>
           <CardHeader>
             <CardTitle className="text-base">µLearn Task Verification Panel</CardTitle>
             <CardDescription>Participant µ-ID: {student.muId}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2.5 text-sm">
-            {tasks.map((t) => (
+            {submission.muLearnTasks.map((t) => (
               <div key={t.id} className="rounded-lg border border-[#E7E0F0] bg-[#F9F7FD] p-3">
                 <p className="font-semibold text-[#181322]">{t.title}</p>
                 {t.description && <p className="mt-1 text-xs text-[#625B70]">{t.description}</p>}
@@ -541,7 +466,6 @@ export function AdminSubmissionDetailPage() {
         </Card>
       </div>
 
-      {/* Reviewer Assessment Checklist & Decision */}
       <Card className="border-[#DDD6FE]">
         <CardHeader>
           <CardTitle className="text-base">Reviewer Assessment &amp; Decision</CardTitle>

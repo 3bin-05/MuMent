@@ -15,15 +15,16 @@ import {
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Avatar, AvatarFallback, AvatarImage, getInitials } from "@/components/ui/avatar";
-import { TurnstileWidget } from "@/components/shared/TurnstileWidget";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import { getFirestoreDb } from "@/lib/firebase/firestore";
 import { useAppAuth } from "@/providers/AuthProvider";
+import { uploadMediaToCloudinary } from "@/services/cloudinary.service";
 import { optimizeImageForUpload } from "@/services/imageOptimization";
+import { completeStudentOnboarding } from "@/services/user.service";
 import {
   DEFAULT_ELIGIBLE_DEPARTMENTS,
   DEFAULT_ELIGIBLE_DIVISIONS,
 } from "@shared/constants/programme";
-import { isValidLinkedInProfileUrl, muIdSchema } from "@shared/validation/schemas";
+import { contactNumberSchema, isValidLinkedInProfileUrl, muIdSchema } from "@shared/validation/schemas";
 
 export function OnboardingPage() {
   const { user, challenge, isAdmin, onboardingCompleted, refreshSession, getAccessToken } =
@@ -37,14 +38,15 @@ export function OnboardingPage() {
   const [academicYear, setAcademicYear] = useState("First Year");
   const [muId, setMuId] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
+  const [contactNumber, setContactNumber] = useState("");
 
   const [useOAuthAvatar, setUseOAuthAvatar] = useState(true);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(user?.avatarUrl ?? null);
   const [avatarEvidenceId, setAvatarEvidenceId] = useState<string | null>(null);
+  const [avatarSecureUrl, setAvatarSecureUrl] = useState<string | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
   const [rulesAcknowledged, setRulesAcknowledged] = useState(false);
-  const [turnstileToken, setTurnstileToken] = useState<string | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -56,42 +58,24 @@ export function OnboardingPage() {
 
   const handleAvatarFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    const db = getFirestoreDb();
+    if (!file || !db || !user?.id) return;
     setErrorMsg(null);
     setUploadingAvatar(true);
     try {
       const optimized = await optimizeImageForUpload(file, "profile_avatar");
-      const auth = await apiFetch<{ evidenceId: string; uploadUrl: string }>(
-        "/api/evidence/authorize",
-        {
-          method: "POST",
-          getToken: getAccessToken,
-          body: JSON.stringify({
-            purpose: "profile_avatar",
-            mimeType: optimized.type,
-            fileSize: optimized.size,
-            originalFilename: optimized.name,
-          }),
-        }
-      );
-
-      const token = await getAccessToken();
-      const uploadRes = await fetch(auth.uploadUrl, {
-        method: "PUT",
-        headers: {
-          "Content-Type": optimized.type,
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: await optimized.arrayBuffer(),
+      const uploaded = await uploadMediaToCloudinary({
+        db,
+        uid: user.id,
+        getIdToken: getAccessToken,
+        file: optimized,
+        purpose: "profile_avatar",
       });
-      if (!uploadRes.ok) {
-        throw new Error("Profile image upload failed.");
-      }
-
-      setAvatarEvidenceId(auth.evidenceId);
+      setAvatarEvidenceId(uploaded.evidenceId);
+      setAvatarSecureUrl(uploaded.secureUrl);
       setUseOAuthAvatar(false);
-      setAvatarPreview(URL.createObjectURL(optimized));
-      toast.success("Profile picture uploaded.");
+      setAvatarPreview(uploaded.secureUrl || URL.createObjectURL(optimized));
+      toast.success("Profile picture uploaded to Cloudinary.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not upload profile picture.");
     } finally {
@@ -110,7 +94,15 @@ export function OnboardingPage() {
       const muCheck = muIdSchema.safeParse(muId);
       if (!muCheck.success) return setErrorMsg(muCheck.error.issues[0]?.message ?? "Invalid µ-ID.");
       if (!isValidLinkedInProfileUrl(linkedinUrl)) {
-        return setErrorMsg("Enter a valid LinkedIn profile URL (e.g. https://www.linkedin.com/in/your-name).");
+        return setErrorMsg(
+          "Enter a valid LinkedIn profile URL (e.g. https://www.linkedin.com/in/your-name)."
+        );
+      }
+      const contactCheck = contactNumberSchema.safeParse(contactNumber);
+      if (!contactCheck.success) {
+        return setErrorMsg(
+          contactCheck.error.issues[0]?.message ?? "Enter a valid phone or WhatsApp number."
+        );
       }
     }
     setStep((s) => Math.min(4, s + 1));
@@ -118,6 +110,8 @@ export function OnboardingPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const db = getFirestoreDb();
+    if (!db || !user) return;
     if (!rulesAcknowledged) {
       setErrorMsg("You must acknowledge all programme rules to complete registration.");
       return;
@@ -125,30 +119,31 @@ export function OnboardingPage() {
     setErrorMsg(null);
     setSubmitting(true);
     try {
-      await apiFetch("/api/register", {
-        method: "POST",
-        getToken: getAccessToken,
-        body: JSON.stringify({
+      await completeStudentOnboarding({
+        db,
+        uid: user.id,
+        email: user.email,
+        currentPhotoUrl: user.avatarUrl,
+        avatarUrlOverride: avatarSecureUrl,
+        input: {
           fullName: fullName.trim(),
           department,
           division,
           academicYear: academicYear.trim(),
           muId: muId.trim(),
           linkedinUrl: linkedinUrl.trim(),
+          contactNumber: contactNumber.trim(),
           avatarEvidenceId,
           useOAuthAvatar,
           rulesAcknowledged: true,
-          turnstileToken,
-        }),
+        },
       });
       await refreshSession();
       toast.success("Registration completed! Now set your 30-day personal goal.");
       navigate("/student/goal", { replace: true });
     } catch (err) {
       setErrorMsg(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to complete registration. Please review your details."
+        err instanceof Error ? err.message : "Unable to complete registration. Review your details."
       );
     } finally {
       setSubmitting(false);
@@ -168,7 +163,7 @@ export function OnboardingPage() {
         </div>
 
         <div className="mb-6 grid grid-cols-4 gap-2">
-          {["Personal details", "µLearn & LinkedIn", "Profile photo", "Rules"].map((label, i) => (
+          {["Personal details", "Identity & contact", "Profile photo", "Rules"].map((label, i) => (
             <div key={label} className="space-y-1">
               <div
                 className={`h-1.5 rounded-full ${
@@ -184,7 +179,7 @@ export function OnboardingPage() {
           <CardHeader>
             <CardTitle>
               {step === 1 && "1. Personal & Academic Details"}
-              {step === 2 && "2. µLearn Identity & LinkedIn Profile"}
+              {step === 2 && "2. µLearn Identity, LinkedIn & Contact Info"}
               {step === 3 && "3. Profile Picture"}
               {step === 4 && "4. Programme Rules Acknowledgement"}
             </CardTitle>
@@ -192,9 +187,9 @@ export function OnboardingPage() {
               {step === 1 &&
                 "Your verified Google email cannot be altered here. Confirm your full name, department, and division."}
               {step === 2 &&
-                "µLearn SBC administrators use your µ-ID to cross-check µLearn tasks and your LinkedIn profile to verify daily posts."}
+                "µLearn SBC administrators use your µ-ID, LinkedIn profile, and contact number to verify participation and reach you regarding updates."}
               {step === 3 &&
-                "Keep your Google/WorkOS picture or upload a custom photo stored privately in R2."}
+                "Keep your Google picture or upload a custom photo optimized via Cloudinary."}
               {step === 4 &&
                 "Review and acknowledge the 30-day strict consistency requirements."}
             </CardDescription>
@@ -298,6 +293,20 @@ export function OnboardingPage() {
                       required
                     />
                   </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="onb-contact">Phone / WhatsApp Contact Number (Mandatory)</Label>
+                    <Input
+                      id="onb-contact"
+                      type="tel"
+                      value={contactNumber}
+                      onChange={(e) => setContactNumber(e.target.value)}
+                      placeholder="+91 98765 43210"
+                      required
+                    />
+                    <p className="text-xs text-[#625B70]">
+                      Visible only to µLearn SBC coordinators for programme communication and verification.
+                    </p>
+                  </div>
                 </>
               )}
 
@@ -329,6 +338,7 @@ export function OnboardingPage() {
                         onClick={() => {
                           setUseOAuthAvatar(true);
                           setAvatarEvidenceId(null);
+                          setAvatarSecureUrl(null);
                           setAvatarPreview(user.avatarUrl);
                         }}
                       >
@@ -371,8 +381,6 @@ export function OnboardingPage() {
                       consistency criteria.
                     </span>
                   </label>
-
-                  <TurnstileWidget onToken={setTurnstileToken} />
                 </div>
               )}
 

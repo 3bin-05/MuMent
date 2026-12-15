@@ -20,6 +20,9 @@ export default defineConfig({
       },
     },
   },
+  worker: {
+    format: "es",
+  },
   build: {
     outDir: "dist",
     sourcemap: false,
@@ -29,6 +32,9 @@ export default defineConfig({
           "vendor-react": ["react", "react-dom", "react-router-dom"],
           "vendor-query": ["@tanstack/react-query"],
           "vendor-forms": ["react-hook-form", "@hookform/resolvers", "zod"],
+          "vendor-firebase-auth": ["firebase/app", "firebase/auth"],
+          "vendor-firebase-db": ["firebase/firestore"],
+          "vendor-ui": ["lucide-react", "sonner", "class-variance-authority", "clsx", "tailwind-merge"],
           "vendor-charts": ["recharts"],
         },
       },

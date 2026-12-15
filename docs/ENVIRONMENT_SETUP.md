@@ -1,31 +1,40 @@
-# µMENT — Environment Setup Guide
+# µMENT — Environment Setup Guide (Firebase + Cloudinary + Cloudflare)
 
-## 1. Local Development Setup
-1. Install Node.js 20+ (tested on Node 26.3.1 / npm 12.0.2).
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-3. Copy `.env.example` to `.dev.vars` (for Wrangler Worker) and `.env` (for Drizzle Kit / Vite):
-   ```bash
-   cp .env.example .dev.vars
-   cp .env.example .env
-   ```
-4. Apply database migrations to your local SQLite/Turso database:
-   ```bash
-   npm run db:migrate
-   ```
-5. To run with WorkOS AuthKit locally, configure `VITE_WORKOS_CLIENT_ID`, `VITE_WORKOS_REDIRECT_URI=http://localhost:5173/auth/callback`, `WORKOS_CLIENT_ID`, and `WORKOS_API_KEY`.
-   To run completely offline without external credentials, set `ENVIRONMENT=development`, `ENABLE_DEV_AUTH_BYPASS=true`, and a 32+ char `DEV_JWT_SECRET` in `.dev.vars` (automatically blocked whenever `ENVIRONMENT=production`).
+Copy `.env.example` to `.env` (for Vite frontend variables) and `.dev.vars` (for Wrangler local Worker secrets). Never commit `.env` or `.dev.vars` to Git.
 
-## 2. Staging Environment (Isolated)
-- Separate Turso database (`ument-staging`), separate R2 bucket (`ument-evidence-staging`), separate WorkOS staging client ID.
-- Deploy via `npx wrangler deploy --env staging`.
-- Never point staging secrets at production Turso or production R2.
+## 1. Frontend Variables (`.env`)
+| Variable | Purpose | Public/Secret |
+|---|---|---|
+| `VITE_APP_ORIGIN` | Frontend base URL (e.g. `http://localhost:5173`) | Public |
+| `VITE_FIREBASE_API_KEY` | Firebase Web App API key | Public Web Config |
+| `VITE_FIREBASE_AUTH_DOMAIN` | `<project-id>.firebaseapp.com` | Public Web Config |
+| `VITE_FIREBASE_PROJECT_ID` | Firebase Project ID | Public Web Config |
+| `VITE_FIREBASE_MESSAGING_SENDER_ID` | Firebase Sender ID | Public Web Config |
+| `VITE_FIREBASE_APP_ID` | Firebase Web App ID | Public Web Config |
+| `VITE_USE_FIREBASE_EMULATOR` | Set `true` ONLY for local Auth/Firestore emulators (`false` in staging/prod) | Public Flag |
+| `VITE_CLOUDINARY_CLOUD_NAME` | Cloudinary cloud name for direct uploads | Public |
 
-## 3. Production Environment
-- Production Turso database (`ument-production`) with strong operator-only auth token.
-- Production R2 bucket (`ument-evidence-prod`) with private access only (no public dev URLs).
-- Production WorkOS AuthKit with Google OAuth + MFA enabled for admin accounts.
-- Production Cloudflare Turnstile widget keys.
-- `ENABLE_DEV_AUTH_BYPASS` MUST remain unset / `false`.
+## 2. Cloudflare Worker Variables (`.dev.vars` locally / Cloudflare Secrets in Staging & Production)
+| Variable | Purpose | Storage Method |
+|---|---|---|
+| `ENVIRONMENT` | `development`, `staging`, or `production` | `wrangler.jsonc` `vars` |
+| `APP_ORIGIN` | Allowed origin | `wrangler.jsonc` `vars` |
+| `FIREBASE_PROJECT_ID` | Same Firebase Project ID (used for JWT `aud`/`iss` verification) | `wrangler.jsonc` `vars` |
+| `CLOUDINARY_CLOUD_NAME` | Cloudinary cloud name | `wrangler.jsonc` `vars` |
+| `CLOUDINARY_API_KEY` | Cloudinary API key | `wrangler.jsonc` `vars` or `wrangler secret` |
+| `CLOUDINARY_API_SECRET` | Cloudinary HMAC/SHA-1 signing secret | **SECRET ONLY** (`.dev.vars` / `wrangler secret put`) |
+
+## 3. Maintenance CLI Script Variables (Optional)
+- `GOOGLE_APPLICATION_CREDENTIALS`: Path to a Firebase Service Account JSON file used ONLY outside the browser by `npm run seed:firestore`, `npm run backup:export`, `npm run backup:restore`, and `npm run migrate:turso-to-firestore`.
+- `BACKUP_ENCRYPTION_KEY`: Passphrase used by `scripts/backup-firestore.ts` for AES-256-GCM archive encryption.
+- `CHALLENGE_START_DATE`: Official Challenge Day 1 date (`YYYY-MM-DD`, Asia/Kolkata) passed when running `npm run seed:firestore`.
+
+## 4. Local Firebase Emulators (Requires JDK 21+)
+```bash
+# Terminal 1 (JDK 21+ required by firebase-tools@15.40.0)
+npm run emulators
+# Terminal 2
+VITE_USE_FIREBASE_EMULATORS=true npm run dev
+# Terminal 3
+npm run dev:worker
+```

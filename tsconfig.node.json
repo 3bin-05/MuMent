@@ -20,5 +20,5 @@
       "@worker/*": ["./worker/*"]
     }
   },
-  "include": ["vite.config.ts", "vitest.config.ts", "playwright.config.ts", "drizzle.config.ts", "scripts", "tests"]
+  "include": ["vite.config.ts", "vitest.config.ts", "playwright.config.ts", "scripts", "tests"]
 }

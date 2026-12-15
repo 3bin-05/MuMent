@@ -56,6 +56,7 @@ export interface StudentProfile {
   muId: string;
   normalizedMuId: string;
   linkedinUrl: string;
+  contactNumber: string;
   profileCompleted: boolean;
   rulesAcknowledged: boolean;
   acknowledgedAt: string | null;

@@ -28,7 +28,6 @@ import { BrokenStreakBanner } from "@/components/student/BrokenStreakBanner";
 import { useStudentDashboard } from "@/hooks/useStudentDashboard";
 import { useAppAuth } from "@/providers/AuthProvider";
 import { formatIstDateTime } from "@shared/challenge-time";
-import { getServerClockOffsetMs } from "@/lib/api";
 
 export function StudentDashboardPage() {
   const { user } = useAppAuth();
@@ -37,17 +36,17 @@ export function StudentDashboardPage() {
   const submissionsByDay = useMemo(() => {
     const map = new Map<number, CalendarSubmissionInfo>();
     if (!data) return map;
-    for (const item of data.recentSubmissions) {
-      map.set(item.submission.dayNumber, {
-        id: item.submission.id,
-        dayNumber: item.submission.dayNumber,
-        activityDescription: item.submission.activityDescription,
-        linkedinPostUrl: item.submission.linkedinPostUrl,
-        declaredHashtags: JSON.parse(item.submission.declaredHashtagsJson) as string[],
-        verificationStatus: item.submission.verificationStatus,
-        reviewerRemarks: item.submission.reviewerRemarks,
-        submittedAt: item.submission.submittedAt,
-        tasks: item.tasks,
+    for (const s of data.submissions) {
+      map.set(s.dayNumber, {
+        id: s.id,
+        dayNumber: s.dayNumber,
+        activityDescription: s.activityDescription,
+        linkedinPostUrl: s.linkedinPostUrl,
+        declaredHashtags: s.declaredHashtags,
+        verificationStatus: s.status,
+        reviewerRemarks: s.reviewerRemarks,
+        submittedAt: s.submittedAt,
+        tasks: s.muLearnTasks.map((t) => ({ id: t.id, title: t.title, taskUrl: t.taskUrl })),
       });
     }
     return map;
@@ -73,7 +72,7 @@ export function StudentDashboardPage() {
       <StatePanel
         variant="error"
         title="Unable to load your student dashboard"
-        description={error instanceof Error ? error.message : "Database or network error."}
+        description={error instanceof Error ? error.message : "Firestore or network error."}
         onRetry={() => void refetch()}
       />
     );
@@ -87,7 +86,7 @@ export function StudentDashboardPage() {
     activeWindow,
     activeDaySubmission,
     nextWindow,
-    recentSubmissions,
+    submissions,
     notifications,
     announcements,
   } = data;
@@ -98,7 +97,6 @@ export function StudentDashboardPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col justify-between gap-4 rounded-xl border border-[#E7E0F0] bg-white p-5 sm:flex-row sm:items-center">
         <div className="flex items-center gap-3.5">
           <Avatar className="h-12 w-12">
@@ -132,7 +130,6 @@ export function StudentDashboardPage() {
         </div>
       </div>
 
-      {/* Broken Streak Banner if disqualified */}
       {consistency.eligibilityStatus === "disqualified" && (
         <BrokenStreakBanner
           missedDay={missedDayObj}
@@ -141,7 +138,6 @@ export function StudentDashboardPage() {
         />
       )}
 
-      {/* Primary Daily Action */}
       <Card className="border-[#DDD6FE] bg-white">
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -160,10 +156,7 @@ export function StudentDashboardPage() {
               </CardTitle>
             </div>
             {activeWindow && !activeDaySubmission && goal?.verificationStatus === "approved" && (
-              <DeadlineCountdown
-                closeAtIso={activeWindow.effectiveCloseAt}
-                serverOffsetMs={getServerClockOffsetMs()}
-              />
+              <DeadlineCountdown closeAtIso={activeWindow.effectiveCloseAt} />
             )}
           </div>
         </CardHeader>
@@ -203,7 +196,7 @@ export function StudentDashboardPage() {
                     </p>
                     <p className="text-xs text-[#625B70]">
                       Submitted at {formatIstDateTime(activeDaySubmission.submittedAt)} · Status:{" "}
-                      {activeDaySubmission.verificationStatus.replace("_", " ")}
+                      {activeDaySubmission.status.replace("_", " ")}
                     </p>
                   </div>
                 </div>
@@ -249,7 +242,6 @@ export function StudentDashboardPage() {
         </CardContent>
       </Card>
 
-      {/* Progress Metrics — keeping Submitted and Verified strictly distinct */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
           <CardHeader className="pb-2">
@@ -310,7 +302,6 @@ export function StudentDashboardPage() {
         </Card>
       </div>
 
-      {/* Personal Goal Card & Announcements */}
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader className="flex flex-row items-start justify-between gap-3">
@@ -366,7 +357,6 @@ export function StudentDashboardPage() {
         </Card>
       </div>
 
-      {/* 30-Day Calendar */}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
@@ -385,7 +375,6 @@ export function StudentDashboardPage() {
         </CardContent>
       </Card>
 
-      {/* Recent Activity & Notifications */}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
@@ -395,24 +384,24 @@ export function StudentDashboardPage() {
             </Button>
           </CardHeader>
           <CardContent className="space-y-3">
-            {recentSubmissions.length === 0 ? (
+            {submissions.length === 0 ? (
               <p className="text-sm text-[#898394]">No daily submissions recorded yet.</p>
             ) : (
-              recentSubmissions.slice(0, 5).map(({ submission, tasks }) => (
+              submissions.slice(0, 5).map((s) => (
                 <Link
-                  key={submission.id}
-                  to={`/student/submissions/${submission.id}`}
+                  key={s.id}
+                  to={`/student/submissions/${s.id}`}
                   className="flex items-start justify-between gap-3 rounded-lg border border-[#E7E0F0] p-3 hover:bg-[#F9F7FD]"
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-[#181322]">
-                      Day {submission.dayNumber} · {tasks[0]?.title ?? "µLearn Task"}
+                      Day {s.dayNumber} · {s.muLearnTasks[0]?.title ?? "µLearn Task"}
                     </p>
                     <p className="mt-0.5 truncate text-xs text-[#625B70]">
-                      {submission.activityDescription}
+                      {s.activityDescription}
                     </p>
                   </div>
-                  <VerificationStatusBadge status={submission.verificationStatus} />
+                  <VerificationStatusBadge status={s.status} />
                 </Link>
               ))
             )}

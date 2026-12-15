@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ExternalLink, Search } from "lucide-react";
@@ -16,37 +16,22 @@ import { Avatar, AvatarFallback, AvatarImage, getInitials } from "@/components/u
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatePanel } from "@/components/shared/StatePanel";
 import { EligibilityBadge, VerificationStatusBadge } from "@/components/shared/StatusBadge";
-import { ConsistencyCalendar } from "@/components/student/ConsistencyCalendar";
-import { apiFetch } from "@/lib/api";
+import { ConsistencyCalendar, type CalendarSubmissionInfo } from "@/components/student/ConsistencyCalendar";
+import { getFirestoreDb } from "@/lib/firebase/firestore";
 import { useAppAuth } from "@/providers/AuthProvider";
+import {
+  fetchAdminParticipantAggregates,
+  fetchAdminParticipantDetail,
+} from "@/services/admin.service";
 import {
   DEFAULT_ELIGIBLE_DEPARTMENTS,
   DEFAULT_ELIGIBLE_DIVISIONS,
 } from "@shared/constants/programme";
 import { formatIstDateTime } from "@shared/challenge-time";
-import type { ConsistencySummary } from "@shared/eligibility";
-import type { EligibilityStatus, GoalVerificationStatus } from "@shared/types/domain";
-
-interface ParticipantRow {
-  userId: string;
-  fullName: string | null;
-  email: string;
-  avatarUrl: string | null;
-  department: string | null;
-  division: string | null;
-  muId: string | null;
-  linkedinUrl: string | null;
-  goalStatus: GoalVerificationStatus | null;
-  currentStreak: number;
-  submittedDays: number;
-  verifiedDays: number;
-  missedDays: number;
-  eligibilityStatus: EligibilityStatus;
-  lastSubmittedAt: string | null;
-}
+import type { EligibilityStatus } from "@shared/types/domain";
 
 export function AdminParticipantsPage() {
-  const { challenge, getAccessToken } = useAppAuth();
+  const { challenge } = useAppAuth();
   const [searchInput, setSearchInput] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [department, setDepartment] = useState("all");
@@ -57,30 +42,40 @@ export function AdminParticipantsPage() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setDebouncedQuery(searchInput.trim());
+      setDebouncedQuery(searchInput.trim().toLowerCase());
       setPage(1);
     }, 300);
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
-  const queryParams = new URLSearchParams({
-    page: String(page),
-    pageSize: "25",
-  });
-  if (debouncedQuery) queryParams.set("q", debouncedQuery);
-  if (department !== "all") queryParams.set("department", department);
-  if (division !== "all") queryParams.set("division", division);
-  if (goalStatus !== "all") queryParams.set("goalStatus", goalStatus);
-  if (eligibility !== "all") queryParams.set("eligibility", eligibility);
-
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["admin", "participants", queryParams.toString()],
-    queryFn: () =>
-      apiFetch<{
-        items: ParticipantRow[];
-        pagination: { page: number; totalPages: number; total: number };
-      }>(`/api/admin/participants?${queryParams.toString()}`, { getToken: getAccessToken }),
+    queryKey: ["admin", "participants"],
+    queryFn: async () => {
+      const db = getFirestoreDb();
+      if (!db) throw new Error("Firestore not initialized.");
+      return fetchAdminParticipantAggregates(db);
+    },
+    staleTime: 60_000,
   });
+
+  const filtered = useMemo(() => {
+    const rows = data?.aggregates ?? [];
+    return rows.filter((p) => {
+      if (debouncedQuery) {
+        const hay = `${p.fullName ?? ""} ${p.email} ${p.muId ?? ""}`.toLowerCase();
+        if (!hay.includes(debouncedQuery)) return false;
+      }
+      if (department !== "all" && p.department !== department) return false;
+      if (division !== "all" && p.division !== division) return false;
+      if (goalStatus !== "all" && (p.goalStatus ?? "none") !== goalStatus) return false;
+      if (eligibility !== "all" && p.eligibilityStatus !== eligibility) return false;
+      return true;
+    });
+  }, [data?.aggregates, debouncedQuery, department, division, goalStatus, eligibility]);
+
+  const pageSize = 25;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const items = filtered.slice((page - 1) * pageSize, page * pageSize);
 
   const departments = challenge?.config.eligibleDepartments ?? [...DEFAULT_ELIGIBLE_DEPARTMENTS];
   const divisions = challenge?.config.eligibleDivisions ?? [...DEFAULT_ELIGIBLE_DIVISIONS];
@@ -201,7 +196,7 @@ export function AdminParticipantsPage() {
           description="Retry fetching directory."
           onRetry={() => void refetch()}
         />
-      ) : data.items.length === 0 ? (
+      ) : items.length === 0 ? (
         <StatePanel
           variant="empty"
           title="No matching participants"
@@ -223,7 +218,7 @@ export function AdminParticipantsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E7E0F0]">
-                {data.items.map((p) => (
+                {items.map((p) => (
                   <tr key={p.userId} className="hover:bg-[#F9F7FD]/60">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2.5">
@@ -254,7 +249,7 @@ export function AdminParticipantsPage() {
                       {p.submittedDays} / {p.verifiedDays} / {p.missedDays}
                     </td>
                     <td className="px-4 py-3">
-                      <EligibilityBadge status={p.eligibilityStatus} />
+                      <EligibilityBadge status={p.eligibilityStatus as EligibilityStatus} />
                     </td>
                     <td className="px-4 py-3 text-right">
                       <Button asChild variant="outline" size="sm">
@@ -269,8 +264,7 @@ export function AdminParticipantsPage() {
 
           <div className="flex items-center justify-between border-t border-[#E7E0F0] px-4 py-3 text-xs text-[#625B70]">
             <span>
-              Page {data.pagination.page} of {data.pagination.totalPages} ({data.pagination.total}{" "}
-              participants)
+              Page {page} of {totalPages} ({filtered.length} participants)
             </span>
             <div className="flex gap-2">
               <Button
@@ -284,7 +278,7 @@ export function AdminParticipantsPage() {
               <Button
                 variant="outline"
                 size="sm"
-                disabled={page >= data.pagination.totalPages}
+                disabled={page >= totalPages}
                 onClick={() => setPage((p) => p + 1)}
               >
                 Next
@@ -297,53 +291,16 @@ export function AdminParticipantsPage() {
   );
 }
 
-interface ParticipantDetailPayload {
-  participant: {
-    id: string;
-    fullName: string | null;
-    email: string;
-    workosUserId: string;
-    avatarUrl: string | null;
-    accountStatus: string;
-  };
-  profile: {
-    department: string;
-    division: string;
-    muId: string;
-    linkedinUrl: string;
-  } | null;
-  goal: {
-    id: string;
-    title: string;
-    category: string;
-    description: string;
-    expectedOutcome: string;
-    verificationStatus: GoalVerificationStatus;
-  } | null;
-  consistency: ConsistencySummary;
-  submissions: Array<{
-    id: string;
-    dayNumber: number;
-    activityDescription: string;
-    linkedinPostUrl: string;
-    declaredHashtags: string[];
-    verificationStatus: "pending_review" | "verified" | "rejected";
-    reviewerRemarks: string | null;
-    submittedAt: string;
-    tasks: Array<{ id: string; title: string; taskUrl: string | null }>;
-  }>;
-}
-
 export function AdminParticipantDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { getAccessToken } = useAppAuth();
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["admin", "participant", id],
-    queryFn: () =>
-      apiFetch<ParticipantDetailPayload>(`/api/admin/participants/${id}`, {
-        getToken: getAccessToken,
-      }),
+    queryFn: async () => {
+      const db = getFirestoreDb();
+      if (!db || !id) throw new Error("Missing participant ID.");
+      return fetchAdminParticipantDetail(db, id);
+    },
     enabled: Boolean(id),
   });
 
@@ -360,7 +317,22 @@ export function AdminParticipantDetailPage() {
   }
 
   const { participant, profile, goal, consistency, submissions } = data;
-  const subMap = new Map(submissions.map((s) => [s.dayNumber, s]));
+  const subMap = new Map<number, CalendarSubmissionInfo>(
+    submissions.map((s) => [
+      s.dayNumber,
+      {
+        id: s.id,
+        dayNumber: s.dayNumber,
+        activityDescription: s.activityDescription,
+        linkedinPostUrl: s.linkedinPostUrl,
+        declaredHashtags: s.declaredHashtags,
+        verificationStatus: s.status,
+        reviewerRemarks: s.reviewerRemarks,
+        submittedAt: s.submittedAt,
+        tasks: s.muLearnTasks.map((t) => ({ id: t.id, title: t.title, taskUrl: t.taskUrl })),
+      },
+    ])
+  );
 
   return (
     <div className="space-y-6">
@@ -389,7 +361,12 @@ export function AdminParticipantDetailPage() {
                 {profile?.department} · Division {profile?.division} · µ-ID:{" "}
                 <strong className="text-[#181322]">{profile?.muId}</strong>
               </p>
-              <p className="text-xs text-[#898394]">WorkOS ID: {participant.workosUserId}</p>
+              <p className="text-xs text-[#898394]">Firebase UID: {participant.firebaseUid}</p>
+              {profile?.contactNumber && (
+                <p className="text-xs text-[#625B70]">
+                  Contact: <strong className="text-[#181322]">{profile.contactNumber}</strong>
+                </p>
+              )}
               {profile?.linkedinUrl && (
                 <a
                   href={profile.linkedinUrl}
@@ -445,13 +422,17 @@ export function AdminParticipantDetailPage() {
             >
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-[#6D28D9]">Day {s.dayNumber}</span>
-                  <VerificationStatusBadge status={s.verificationStatus} />
-                  <span className="text-xs text-[#898394]">{formatIstDateTime(s.submittedAt)}</span>
+                  <span className="font-mono text-xs font-bold text-[#6D28D9]">
+                    Day {s.dayNumber}
+                  </span>
+                  <VerificationStatusBadge status={s.status} />
+                  <span className="text-xs text-[#898394]">
+                    {formatIstDateTime(s.submittedAt)}
+                  </span>
                 </div>
                 <p className="text-sm text-[#181322]">{s.activityDescription}</p>
                 <p className="text-xs text-[#625B70]">
-                  Tasks: {s.tasks.map((t) => t.title).join(", ")}
+                  Tasks: {s.muLearnTasks.map((t) => t.title).join(", ")}
                 </p>
               </div>
               <Button asChild variant="outline" size="sm">

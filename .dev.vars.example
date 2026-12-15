@@ -1,0 +1,14 @@
+# ==============================================================================
+# µMENT — Local Cloudflare Worker Variables Example
+# Copy to `.dev.vars` for local `npm run dev:worker`. NEVER commit `.dev.vars`.
+# In production, set CLOUDINARY_API_SECRET via `wrangler secret put CLOUDINARY_API_SECRET`.
+# ==============================================================================
+
+ENVIRONMENT=development
+APP_ORIGIN=http://localhost:5173
+FIREBASE_PROJECT_ID=
+
+CLOUDINARY_CLOUD_NAME=
+CLOUDINARY_API_KEY=
+CLOUDINARY_API_SECRET=
+CLOUDINARY_UPLOAD_PRESET=

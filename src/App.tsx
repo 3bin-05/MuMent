@@ -12,20 +12,38 @@ import {
 import { AppAuthProvider } from "@/providers/AuthProvider";
 import { PublicLayout } from "@/layouts/PublicLayout";
 import { HomePage } from "@/pages/public/HomePage";
-import {
-  AboutPage,
-  ContactPage,
-  FaqPage,
-  HowItWorksPage,
-  NotFoundPage,
-  PrivacyPage,
-  RulesPage,
-  StatusPage,
-  TermsPage,
-} from "@/pages/public/PublicInfoPages";
-import { AuthCallbackPage, AuthEntryPage } from "@/pages/authentication/AuthEntryPage";
 
-// Lazy-loaded authenticated bundles so public visitors never download Student/Admin code
+// Lazy-loaded secondary public, auth, and authenticated portal bundles
+const AboutPage = lazy(() =>
+  import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.AboutPage }))
+);
+const HowItWorksPage = lazy(() =>
+  import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.HowItWorksPage }))
+);
+const RulesPage = lazy(() =>
+  import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.RulesPage }))
+);
+const FaqPage = lazy(() =>
+  import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.FaqPage }))
+);
+const PrivacyPage = lazy(() =>
+  import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.PrivacyPage }))
+);
+const TermsPage = lazy(() =>
+  import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.TermsPage }))
+);
+const ContactPage = lazy(() =>
+  import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.ContactPage }))
+);
+const StatusPage = lazy(() =>
+  import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.StatusPage }))
+);
+const NotFoundPage = lazy(() =>
+  import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.NotFoundPage }))
+);
+const AuthEntryPage = lazy(() =>
+  import("@/pages/authentication/AuthEntryPage").then((m) => ({ default: m.AuthEntryPage }))
+);
 const OnboardingPage = lazy(() =>
   import("@/pages/student/OnboardingPage").then((m) => ({ default: m.OnboardingPage }))
 );
@@ -158,7 +176,6 @@ export function App() {
                   <Route path="/faq" element={<FaqPage />} />
                   <Route path="/login" element={<AuthEntryPage mode="login" />} />
                   <Route path="/register" element={<AuthEntryPage mode="register" />} />
-                  <Route path="/auth/callback" element={<AuthCallbackPage />} />
                   <Route path="/privacy" element={<PrivacyPage />} />
                   <Route path="/terms" element={<TermsPage />} />
                   <Route path="/contact" element={<ContactPage />} />

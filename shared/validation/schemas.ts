@@ -116,6 +116,16 @@ export const muIdSchema = z
   .max(80, "µ-ID must be 80 characters or fewer")
   .regex(/^[a-zA-Z0-9._@-]+$/, "µ-ID contains unsupported characters");
 
+export const contactNumberSchema = z
+  .string()
+  .trim()
+  .min(10, "Contact / WhatsApp number must contain at least 10 digits")
+  .max(20, "Contact number must be 20 characters or fewer")
+  .regex(/^\+?[0-9\s()-]{10,20}$/, "Enter a valid phone or WhatsApp number")
+  .refine((val) => val.replace(/\D/g, "").length >= 10, {
+    message: "Contact number must contain at least 10 digits",
+  });
+
 /**
  * Strict onboarding registration payload.
  * `.strict()` guarantees unexpected privileged fields such as `role: "admin"` are rejected.
@@ -128,6 +138,7 @@ export const onboardingRegistrationSchema = z
     academicYear: z.string().trim().max(40).optional().default(""),
     muId: muIdSchema,
     linkedinUrl: linkedinProfileUrlSchema,
+    contactNumber: contactNumberSchema,
     avatarEvidenceId: z.string().trim().max(80).optional().nullable(),
     useOAuthAvatar: z.boolean().optional().default(true),
     rulesAcknowledged: z.literal(true, {
@@ -147,6 +158,7 @@ export const profileUpdateSchema = z
     division: z.string().trim().min(1).max(40).optional(),
     academicYear: z.string().trim().max(40).optional(),
     linkedinUrl: linkedinProfileUrlSchema.optional(),
+    contactNumber: contactNumberSchema.optional(),
     avatarEvidenceId: z.string().trim().max(80).optional().nullable(),
   })
   .strict();

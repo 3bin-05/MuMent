@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Download, FileSpreadsheet, Plus, ShieldAlert } from "lucide-react";
+import { collection, getDocs, limit, orderBy, query } from "firebase/firestore";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -21,28 +22,24 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatePanel } from "@/components/shared/StatePanel";
 import { EligibilityBadge } from "@/components/shared/StatusBadge";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import { getFirestoreDb } from "@/lib/firebase/firestore";
 import { useAppAuth } from "@/providers/AuthProvider";
+import {
+  fetchAdminAuditLogs,
+  fetchAdminIncidents,
+  fetchAdminParticipantAggregates,
+  generateExportDataset,
+  publishAdminAnnouncement,
+  recordAdminIncident,
+  updateAdminChallengeSettings,
+  type AdminParticipantRow,
+} from "@/services/admin.service";
+import { fetchChallengeAndSchedule } from "@/services/challenge.service";
 import { escapeCsvCell } from "@shared/validation/sanitize";
 import { formatIstDateTime } from "@shared/challenge-time";
-import type { ChallengeStatus, ChallengeSummary, EligibilityStatus } from "@shared/types/domain";
+import type { ChallengeStatus, EligibilityStatus } from "@shared/types/domain";
 
-interface AggregateItem {
-  userId: string;
-  fullName: string | null;
-  email: string;
-  department: string | null;
-  division: string | null;
-  muId: string | null;
-  submittedDays: number;
-  verifiedDays: number;
-  missedDays: number;
-  currentStreak: number;
-  eligibilityStatus: EligibilityStatus;
-  eligibilityReason: string;
-}
-
-function ParticipantMiniTable({ items }: { items: AggregateItem[] }) {
+function ParticipantMiniTable({ items }: { items: AdminParticipantRow[] }) {
   if (items.length === 0) {
     return <p className="text-sm text-[#898394]">No participants in this category.</p>;
   }
@@ -72,7 +69,7 @@ function ParticipantMiniTable({ items }: { items: AggregateItem[] }) {
                 {p.submittedDays} / {p.verifiedDays} / {p.missedDays}
               </td>
               <td className="px-3 py-2">
-                <EligibilityBadge status={p.eligibilityStatus} />
+                <EligibilityBadge status={p.eligibilityStatus as EligibilityStatus} />
                 <p className="mt-1 text-xs text-[#625B70]">{p.eligibilityReason}</p>
               </td>
               <td className="px-3 py-2 text-right">
@@ -89,19 +86,13 @@ function ParticipantMiniTable({ items }: { items: AggregateItem[] }) {
 }
 
 export function AdminConsistencyPage() {
-  const { getAccessToken } = useAppAuth();
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["admin", "consistency"],
-    queryFn: () =>
-      apiFetch<{
-        buckets: {
-          maintainingConsistency: AggregateItem[];
-          pendingOpenWindow: AggregateItem[];
-          confirmedMissedDays: AggregateItem[];
-          disqualified: AggregateItem[];
-          approachingCompletion: AggregateItem[];
-        };
-      }>("/api/admin/consistency", { getToken: getAccessToken }),
+    queryFn: async () => {
+      const db = getFirestoreDb();
+      if (!db) throw new Error("Firestore not initialized.");
+      return fetchAdminParticipantAggregates(db);
+    },
   });
 
   if (isLoading) return <Skeleton className="h-80 rounded-xl" />;
@@ -116,7 +107,25 @@ export function AdminConsistencyPage() {
     );
   }
 
-  const b = data.buckets;
+  const { challenge, activeWindow, aggregates } = data;
+  const b = {
+    maintainingConsistency: aggregates.filter((a) => a.eligibilityStatus === "maintaining_consistency"),
+    pendingOpenWindow: activeWindow
+      ? aggregates.filter(
+          (a) =>
+            a.goalStatus === "approved" &&
+            !a.submittedTodayOpenWindow &&
+            a.eligibilityStatus !== "disqualified"
+        )
+      : [],
+    confirmedMissedDays: aggregates.filter((a) => a.missedDays > 0),
+    disqualified: aggregates.filter((a) => a.eligibilityStatus === "disqualified"),
+    approachingCompletion: aggregates.filter(
+      (a) =>
+        a.eligibilityStatus === "maintaining_consistency" &&
+        a.submittedDays >= Math.max(1, challenge.durationDays - 5)
+    ),
+  };
 
   return (
     <div className="space-y-6">
@@ -138,9 +147,7 @@ export function AdminConsistencyPage() {
           <TabsTrigger value="confirmedMissedDays">
             Missed Days ({b.confirmedMissedDays.length})
           </TabsTrigger>
-          <TabsTrigger value="disqualified">
-            Disqualified ({b.disqualified.length})
-          </TabsTrigger>
+          <TabsTrigger value="disqualified">Disqualified ({b.disqualified.length})</TabsTrigger>
           <TabsTrigger value="approachingCompletion">
             Approaching Completion ({b.approachingCompletion.length})
           </TabsTrigger>
@@ -167,19 +174,13 @@ export function AdminConsistencyPage() {
 }
 
 export function AdminEligibilityPage() {
-  const { getAccessToken } = useAppAuth();
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["admin", "eligibility"],
-    queryFn: () =>
-      apiFetch<{
-        categories: {
-          eligible: AggregateItem[];
-          awaitingFinalVerification: AggregateItem[];
-          disqualifiedMissedDays: AggregateItem[];
-          notEligibleRejected: AggregateItem[];
-          incompleteParticipation: AggregateItem[];
-        };
-      }>("/api/admin/eligibility", { getToken: getAccessToken }),
+    queryFn: async () => {
+      const db = getFirestoreDb();
+      if (!db) throw new Error("Firestore not initialized.");
+      return fetchAdminParticipantAggregates(db);
+    },
   });
 
   if (isLoading) return <Skeleton className="h-80 rounded-xl" />;
@@ -194,7 +195,21 @@ export function AdminEligibilityPage() {
     );
   }
 
-  const c = data.categories;
+  const { aggregates } = data;
+  const c = {
+    eligible: aggregates.filter((a) => a.eligibilityStatus === "eligible"),
+    awaitingFinalVerification: aggregates.filter(
+      (a) => a.eligibilityStatus === "pending_final_verification"
+    ),
+    disqualifiedMissedDays: aggregates.filter((a) => a.eligibilityStatus === "disqualified"),
+    notEligibleRejected: aggregates.filter((a) => a.eligibilityStatus === "not_eligible_rejected"),
+    incompleteParticipation: aggregates.filter(
+      (a) =>
+        a.eligibilityStatus === "not_started" ||
+        a.eligibilityStatus === "goal_awaiting_approval" ||
+        a.eligibilityStatus === "maintaining_consistency"
+    ),
+  };
 
   return (
     <div className="space-y-6">
@@ -203,8 +218,8 @@ export function AdminEligibilityPage() {
           Completion &amp; Disqualification Eligibility
         </h1>
         <p className="text-sm text-[#625B70]">
-          Authoritatively computed from verified database records. Pending reviews never cause false
-          disqualification.
+          Authoritatively computed from verified Firestore records. Pending reviews never cause
+          false disqualification.
         </p>
       </div>
 
@@ -246,52 +261,13 @@ export function AdminEligibilityPage() {
 }
 
 export function AdminReportsPage() {
-  const { getAccessToken } = useAppAuth();
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["admin", "reports"],
-    queryFn: () =>
-      apiFetch<{
-        reports: {
-          registrationSummary: { totalOnboarded: number; withGoals: number };
-          departmentParticipation: Array<{
-            department: string;
-            registered: number;
-            goalApproved: number;
-            consistent: number;
-            eligible: number;
-            disqualified: number;
-          }>;
-          dailyActivity: Array<{
-            dayNumber: number;
-            activityDate: string;
-            submitted: number;
-            verified: number;
-            pending: number;
-            rejected: number;
-            missed: number;
-          }>;
-          goalApproval: {
-            approved: number;
-            pendingReview: number;
-            rejected: number;
-            notSubmitted: number;
-          };
-          verificationSummary: {
-            totalSubmissions: number;
-            verified: number;
-            pendingReview: number;
-            rejected: number;
-          };
-          consistencySummary: {
-            maintainingConsistency: number;
-            disqualified: number;
-            longestAverageStreak: number;
-          };
-          missedSubmissionParticipants: AggregateItem[];
-          finalCompletion: AggregateItem[];
-          ibsVisitEligibility: AggregateItem[];
-        };
-      }>("/api/admin/reports", { getToken: getAccessToken }),
+    queryFn: async () => {
+      const db = getFirestoreDb();
+      if (!db) throw new Error("Firestore not initialized.");
+      return fetchAdminParticipantAggregates(db);
+    },
   });
 
   if (isLoading) return <Skeleton className="h-96 rounded-xl" />;
@@ -306,12 +282,47 @@ export function AdminReportsPage() {
     );
   }
 
-  const r = data.reports;
+  const { aggregates, allSubmissions } = data;
+  const deptMap = new Map<
+    string,
+    { department: string; registered: number; goalApproved: number; consistent: number; eligible: number; disqualified: number }
+  >();
+  for (const a of aggregates) {
+    const dept = a.department || "Unassigned";
+    const row = deptMap.get(dept) ?? {
+      department: dept,
+      registered: 0,
+      goalApproved: 0,
+      consistent: 0,
+      eligible: 0,
+      disqualified: 0,
+    };
+    row.registered += 1;
+    if (a.goalStatus === "approved") row.goalApproved += 1;
+    if (a.eligibilityStatus === "maintaining_consistency") row.consistent += 1;
+    if (a.eligibilityStatus === "eligible") row.eligible += 1;
+    if (a.eligibilityStatus === "disqualified") row.disqualified += 1;
+    deptMap.set(dept, row);
+  }
+
+  const ibsEligible = aggregates.filter((a) => a.eligibilityStatus === "eligible");
+  const goalApproved = aggregates.filter((a) => a.goalStatus === "approved").length;
+  const goalPending = aggregates.filter((a) => a.goalStatus === "pending_review").length;
+  const goalRejected = aggregates.filter((a) => a.goalStatus === "rejected").length;
+  const verifiedSubs = allSubmissions.filter((s) => s.status === "verified").length;
+  const pendingSubs = allSubmissions.filter((s) => s.status === "pending_review").length;
+  const rejectedSubs = allSubmissions.filter((s) => s.status === "rejected").length;
+  const avgStreak =
+    aggregates.length > 0
+      ? Math.round((aggregates.reduce((acc, a) => acc + a.longestStreak, 0) / aggregates.length) * 10) / 10
+      : 0;
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-heading text-2xl font-bold text-[#181322]">Programme Analytics &amp; Reports</h1>
+        <h1 className="font-heading text-2xl font-bold text-[#181322]">
+          Programme Analytics &amp; Reports
+        </h1>
         <p className="text-sm text-[#625B70]">
           Real-time reports across registration, daily activity, verification, consistency, and IBS
           Software visit eligibility.
@@ -323,12 +334,11 @@ export function AdminReportsPage() {
           <CardHeader className="pb-2">
             <CardDescription>Registration &amp; Goals</CardDescription>
             <CardTitle className="text-lg tabular-nums">
-              {r.registrationSummary.totalOnboarded} onboarded · {r.goalApproval.approved} approved
-              goals
+              {aggregates.length} onboarded · {goalApproved} approved goals
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-[#625B70]">
-            Pending: {r.goalApproval.pendingReview} · Rejected: {r.goalApproval.rejected}
+            Pending: {goalPending} · Rejected: {goalRejected}
           </CardContent>
         </Card>
 
@@ -336,12 +346,11 @@ export function AdminReportsPage() {
           <CardHeader className="pb-2">
             <CardDescription>Verification Breakdown</CardDescription>
             <CardTitle className="text-lg tabular-nums">
-              {r.verificationSummary.verified} / {r.verificationSummary.totalSubmissions} verified
+              {verifiedSubs} / {allSubmissions.length} verified
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-[#625B70]">
-            Pending: {r.verificationSummary.pendingReview} · Rejected:{" "}
-            {r.verificationSummary.rejected}
+            Pending: {pendingSubs} · Rejected: {rejectedSubs}
           </CardContent>
         </Card>
 
@@ -349,11 +358,11 @@ export function AdminReportsPage() {
           <CardHeader className="pb-2">
             <CardDescription>IBS Software Visit Eligible</CardDescription>
             <CardTitle className="text-lg tabular-nums text-[#15803D]">
-              {r.ibsVisitEligibility.length} eligible participants
+              {ibsEligible.length} eligible participants
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-[#625B70]">
-            Avg longest streak: {r.consistencySummary.longestAverageStreak} days
+            Avg longest streak: {avgStreak} days
           </CardContent>
         </Card>
       </div>
@@ -376,7 +385,7 @@ export function AdminReportsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E7E0F0]">
-                {r.departmentParticipation.map((d) => (
+                {Array.from(deptMap.values()).map((d) => (
                   <tr key={d.department}>
                     <td className="px-3 py-2 font-medium text-[#181322]">{d.department}</td>
                     <td className="px-3 py-2 tabular-nums">{d.registered}</td>
@@ -402,7 +411,7 @@ export function AdminReportsPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <ParticipantMiniTable items={r.ibsVisitEligibility} />
+          <ParticipantMiniTable items={ibsEligible} />
         </CardContent>
       </Card>
     </div>
@@ -410,32 +419,16 @@ export function AdminReportsPage() {
 }
 
 export function AdminExportsPage() {
-  const { getAccessToken } = useAppAuth();
+  const { user } = useAppAuth();
   const [scope, setScope] = useState<"participants" | "submissions">("participants");
   const [exporting, setExporting] = useState(false);
 
-  const fetchAllExportPages = async (selectedScope: "participants" | "submissions") => {
-    const allRows: Array<Record<string, string | number>> = [];
-    let page = 1;
-    let totalPages = 1;
-    do {
-      const res = await apiFetch<{
-        rows: Array<Record<string, string | number>>;
-        pagination: { page: number; totalPages: number };
-      }>(`/api/admin/export?scope=${selectedScope}&page=${page}&pageSize=200`, {
-        getToken: getAccessToken,
-      });
-      allRows.push(...res.rows);
-      totalPages = res.pagination.totalPages;
-      page += 1;
-    } while (page <= totalPages);
-    return allRows;
-  };
-
   const handleCsvExport = async () => {
+    const db = getFirestoreDb();
+    if (!db || !user) return;
     setExporting(true);
     try {
-      const rows = await fetchAllExportPages(scope);
+      const rows = await generateExportDataset(db, user.id, user.email, scope);
       if (rows.length === 0) {
         toast.info("No records available to export.");
         return;
@@ -454,16 +447,18 @@ export function AdminExportsPage() {
       window.setTimeout(() => URL.revokeObjectURL(url), 5000);
       toast.success(`Exported ${rows.length} rows to CSV.`);
     } catch (err) {
-      toast.error(err instanceof ApiClientError ? err.message : "CSV export failed.");
+      toast.error(err instanceof Error ? err.message : "CSV export failed.");
     } finally {
       setExporting(false);
     }
   };
 
   const handleExcelExport = async () => {
+    const db = getFirestoreDb();
+    if (!db || !user) return;
     setExporting(true);
     try {
-      const rows = await fetchAllExportPages(scope);
+      const rows = await generateExportDataset(db, user.id, user.email, scope);
       if (rows.length === 0) {
         toast.info("No records available to export.");
         return;
@@ -512,15 +507,14 @@ export function AdminExportsPage() {
       <div>
         <h1 className="font-heading text-2xl font-bold text-[#181322]">CSV &amp; Excel Exports</h1>
         <p className="text-sm text-[#625B70]">
-          Bounded paginated export with spreadsheet formula-injection sanitization and client-side Web
-          Worker Excel generation.
+          Spreadsheet formula-injection sanitization and client-side Web Worker Excel generation.
         </p>
       </div>
 
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Generate Export</CardTitle>
-          <CardDescription>All export requests are recorded in administrative audit logs.</CardDescription>
+          <CardDescription>All export actions are recorded in administrative audit logs.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="space-y-1.5">
@@ -560,7 +554,7 @@ export function AdminExportsPage() {
 }
 
 export function AdminAnnouncementsPage() {
-  const { getAccessToken } = useAppAuth();
+  const { user } = useAppAuth();
   const queryClient = useQueryClient();
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -569,38 +563,48 @@ export function AdminAnnouncementsPage() {
 
   const { data, isLoading } = useQuery({
     queryKey: ["admin", "announcements"],
-    queryFn: () =>
-      apiFetch<{
-        announcements: Array<{
-          id: string;
-          title: string;
-          body: string;
-          priority: string;
-          createdAt: string;
-        }>;
-      }>("/api/admin/announcements", { getToken: getAccessToken }),
+    queryFn: async () => {
+      const db = getFirestoreDb();
+      if (!db) throw new Error("Firestore not initialized.");
+      const snap = await getDocs(
+        query(collection(db, "announcements"), orderBy("createdAt", "desc"), limit(30))
+      );
+      return snap.docs.map((d) => {
+        const raw = d.data() as Record<string, unknown>;
+        return {
+          id: d.id,
+          title: String(raw["title"] ?? ""),
+          body: String(raw["body"] ?? ""),
+          priority: String(raw["priority"] ?? "normal"),
+          createdAt: raw["createdAt"] ? formatIstDateTime(new Date().toISOString()) : "",
+        };
+      });
+    },
   });
 
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
+    const db = getFirestoreDb();
+    if (!db || !user) return;
     setSubmitting(true);
     try {
-      await apiFetch("/api/admin/announcements", {
-        method: "POST",
-        getToken: getAccessToken,
-        body: JSON.stringify({
+      await publishAdminAnnouncement({
+        db,
+        adminUid: user.id,
+        adminEmail: user.email,
+        input: {
           title: title.trim(),
           body: body.trim(),
           priority,
           publish: true,
-        }),
+        },
       });
       setTitle("");
       setBody("");
       await queryClient.invalidateQueries({ queryKey: ["admin", "announcements"] });
-      toast.success("Announcement published to participants.");
+      toast.success("Announcement published to student feeds.");
     } catch (err) {
-      toast.error(err instanceof ApiClientError ? err.message : "Failed to publish.");
+      toast.error(err instanceof Error ? err.message : "Failed to publish.");
     } finally {
       setSubmitting(false);
     }
@@ -613,7 +617,7 @@ export function AdminAnnouncementsPage() {
           Announcements &amp; Notifications
         </h1>
         <p className="text-sm text-[#625B70]">
-          Publish official µLearn SBC notices to enrolled students’ in-app notification feeds.
+          Publish official µLearn SBC notices to students’ dashboard announcements feed.
         </p>
       </div>
 
@@ -671,7 +675,7 @@ export function AdminAnnouncementsPage() {
         <Skeleton className="h-48 rounded-xl" />
       ) : (
         <div className="space-y-3">
-          {(data?.announcements ?? []).map((a) => (
+          {(data ?? []).map((a) => (
             <Card key={a.id}>
               <CardContent className="p-4">
                 <div className="flex items-center justify-between gap-2">
@@ -679,7 +683,6 @@ export function AdminAnnouncementsPage() {
                   <Badge variant={a.priority === "urgent" ? "error" : "purple"}>{a.priority}</Badge>
                 </div>
                 <p className="mt-1 text-sm text-[#625B70]">{a.body}</p>
-                <p className="mt-2 text-xs text-[#898394]">{formatIstDateTime(a.createdAt)}</p>
               </CardContent>
             </Card>
           ))}
@@ -690,26 +693,13 @@ export function AdminAnnouncementsPage() {
 }
 
 export function AdminAuditLogsPage() {
-  const { getAccessToken } = useAppAuth();
-  const [page, setPage] = useState(1);
-
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["admin", "audit", page],
-    queryFn: () =>
-      apiFetch<{
-        items: Array<{
-          id: string;
-          action: string;
-          resourceType: string;
-          resourceId: string;
-          metadataJson: string | null;
-          correlationId: string;
-          createdAt: string;
-          actorName: string | null;
-          actorEmail: string | null;
-        }>;
-        pagination: { page: number; totalPages: number; total: number };
-      }>(`/api/admin/audit?page=${page}&pageSize=30`, { getToken: getAccessToken }),
+    queryKey: ["admin", "audit"],
+    queryFn: async () => {
+      const db = getFirestoreDb();
+      if (!db) throw new Error("Firestore not initialized.");
+      return fetchAdminAuditLogs(db);
+    },
   });
 
   if (isLoading) return <Skeleton className="h-80 rounded-xl" />;
@@ -730,7 +720,7 @@ export function AdminAuditLogsPage() {
         <h1 className="font-heading text-2xl font-bold text-[#181322]">Administrative Audit Logs</h1>
         <p className="text-sm text-[#625B70]">
           Immutable record of application-level reviews, settings updates, exports, and incidents.
-          (Direct Turso DB role changes are logged operationally per docs/ADMIN_PROVISIONING.md.)
+          (Direct Firebase Console role changes are governed by IAM &amp; docs/ADMIN_PROVISIONING.md.)
         </p>
       </div>
 
@@ -743,46 +733,21 @@ export function AdminAuditLogsPage() {
                 <th className="px-4 py-3">Actor</th>
                 <th className="px-4 py-3">Action</th>
                 <th className="px-4 py-3">Resource</th>
-                <th className="px-4 py-3">Correlation ID</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E7E0F0]">
-              {data.items.map((l) => (
+              {data.map((l) => (
                 <tr key={l.id}>
                   <td className="px-4 py-3 whitespace-nowrap">{formatIstDateTime(l.createdAt)}</td>
-                  <td className="px-4 py-3">{l.actorEmail ?? l.actorName ?? "System"}</td>
+                  <td className="px-4 py-3">{l.actorEmail ?? "System"}</td>
                   <td className="px-4 py-3 font-mono font-semibold text-[#6D28D9]">{l.action}</td>
                   <td className="px-4 py-3">
                     {l.resourceType} ({l.resourceId.slice(0, 12)})
                   </td>
-                  <td className="px-4 py-3 font-mono text-[#898394]">{l.correlationId.slice(0, 12)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
-        <div className="flex items-center justify-between border-t border-[#E7E0F0] px-4 py-3 text-xs">
-          <span>
-            Page {data.pagination.page} of {data.pagination.totalPages}
-          </span>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              Previous
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={page >= data.pagination.totalPages}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Next
-            </Button>
-          </div>
         </div>
       </Card>
     </div>
@@ -790,23 +755,20 @@ export function AdminAuditLogsPage() {
 }
 
 export function AdminSettingsPage() {
-  const { getAccessToken, refreshSession } = useAppAuth();
+  const { user, refreshSession } = useAppAuth();
   const queryClient = useQueryClient();
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["admin", "settings"],
-    queryFn: () =>
-      apiFetch<{
-        challenge: ChallengeSummary;
-        incidents: Array<{
-          id: string;
-          title: string;
-          description: string;
-          status: string;
-          extendedCloseAt: string | null;
-          createdAt: string;
-        }>;
-      }>("/api/admin/settings", { getToken: getAccessToken }),
+    queryFn: async () => {
+      const db = getFirestoreDb();
+      if (!db) throw new Error("Firestore not initialized.");
+      const [{ challenge }, incidents] = await Promise.all([
+        fetchChallengeAndSchedule(db),
+        fetchAdminIncidents(db),
+      ]);
+      return { challenge, incidents };
+    },
   });
 
   const [name, setName] = useState("");
@@ -854,12 +816,15 @@ export function AdminSettingsPage() {
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    const db = getFirestoreDb();
+    if (!db || !user) return;
     setSaving(true);
     try {
-      await apiFetch("/api/admin/settings", {
-        method: "PATCH",
-        getToken: getAccessToken,
-        body: JSON.stringify({
+      await updateAdminChallengeSettings({
+        db,
+        adminUid: user.id,
+        adminEmail: user.email,
+        input: {
           name: name.trim(),
           status,
           ...(!rulesLocked
@@ -876,14 +841,13 @@ export function AdminSettingsPage() {
             allowDisqualifiedSubmissions: allowDisqualified,
             officialContactEmail: contactEmail.trim() || null,
           },
-        }),
+        },
       });
       await queryClient.invalidateQueries({ queryKey: ["admin"] });
-      await queryClient.invalidateQueries({ queryKey: ["public"] });
       await refreshSession();
-      toast.success("Programme settings saved.");
+      toast.success("Programme settings & schedule saved to Firestore.");
     } catch (err) {
-      toast.error(err instanceof ApiClientError ? err.message : "Failed to update settings.");
+      toast.error(err instanceof Error ? err.message : "Failed to update settings.");
     } finally {
       setSaving(false);
     }
@@ -891,25 +855,28 @@ export function AdminSettingsPage() {
 
   const handleRecordIncident = async (e: React.FormEvent) => {
     e.preventDefault();
+    const db = getFirestoreDb();
+    if (!db || !user) return;
     setIncSaving(true);
     try {
       const nowIso = new Date().toISOString();
-      await apiFetch("/api/admin/incidents", {
-        method: "POST",
-        getToken: getAccessToken,
-        body: JSON.stringify({
+      await recordAdminIncident({
+        db,
+        adminUid: user.id,
+        adminEmail: user.email,
+        input: {
           title: incTitle.trim(),
           description: incDesc.trim(),
           incidentStartAt: nowIso,
           incidentEndAt: nowIso,
-        }),
+        },
       });
       setIncTitle("");
       setIncDesc("");
       await refetch();
       toast.success("Incident logged to audit record.");
     } catch (err) {
-      toast.error(err instanceof ApiClientError ? err.message : "Failed to record incident.");
+      toast.error(err instanceof Error ? err.message : "Failed to record incident.");
     } finally {
       setIncSaving(false);
     }

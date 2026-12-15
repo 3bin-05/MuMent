@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Lock, Target } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,79 +15,62 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { VerificationStatusBadge } from "@/components/shared/StatusBadge";
-import { StatePanel } from "@/components/shared/StatePanel";
 import { Skeleton } from "@/components/ui/skeleton";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import { getFirestoreDb } from "@/lib/firebase/firestore";
 import { useAppAuth } from "@/providers/AuthProvider";
+import { PRIMARY_CHALLENGE_ID } from "@/services/challenge.service";
+import {
+  createPersonalGoal,
+  revisePersonalGoal,
+  subscribePersonalGoal,
+  type PersonalGoalDoc,
+} from "@/services/goal.service";
 import { DEFAULT_GOAL_CATEGORIES } from "@shared/constants/programme";
 
-interface GoalResponse {
-  goal: {
-    id: string;
-    title: string;
-    category: string;
-    description: string;
-    expectedOutcome: string;
-    verificationStatus: "pending_review" | "approved" | "rejected";
-    reviewerRemarks: string | null;
-    version: number;
-    updatedAt: string;
-  } | null;
-  revisions: Array<{
-    id: string;
-    version: number;
-    title: string;
-    category: string;
-    verificationStatus: string;
-    createdAt: string;
-  }>;
-}
-
 export function PersonalGoalPage() {
-  const { challenge, getAccessToken, refreshSession } = useAppAuth();
+  const { user, challenge, refreshSession } = useAppAuth();
   const queryClient = useQueryClient();
+  const enrollmentId = user ? `${PRIMARY_CHALLENGE_ID}_${user.id}` : "";
 
-  const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ["student", "goal"],
-    queryFn: () => apiFetch<GoalResponse>("/api/goals", { getToken: getAccessToken }),
-  });
-
+  const [goal, setGoal] = useState<PersonalGoalDoc | null>(null);
+  const [loading, setLoading] = useState(true);
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("");
   const [description, setDescription] = useState("");
   const [expectedOutcome, setExpectedOutcome] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const goal = data?.goal ?? null;
+  useEffect(() => {
+    const db = getFirestoreDb();
+    if (!db || !enrollmentId) {
+      setLoading(false);
+      return;
+    }
+    const unsub = subscribePersonalGoal(db, enrollmentId, (g) => {
+      setGoal(g);
+      if (g) {
+        setTitle(g.title);
+        setCategory(g.category);
+        setDescription(g.description);
+        setExpectedOutcome(g.expectedOutcome);
+      }
+      setLoading(false);
+    });
+    return () => unsub();
+  }, [enrollmentId]);
+
   const locked = Boolean(
     goal?.verificationStatus === "approved" && !challenge?.config.allowGoalRevisionAfterApproval
   );
 
-  useEffect(() => {
-    if (goal) {
-      setTitle(goal.title);
-      setCategory(goal.category);
-      setDescription(goal.description);
-      setExpectedOutcome(goal.expectedOutcome);
-    }
-  }, [goal?.id, goal?.version]);
-
-  if (isLoading) return <Skeleton className="h-80 w-full rounded-xl" />;
-  if (isError) {
-    return (
-      <StatePanel
-        variant="error"
-        title="Unable to load personal goal"
-        description={error instanceof Error ? error.message : "Error"}
-        onRetry={() => void refetch()}
-      />
-    );
-  }
+  if (loading) return <Skeleton className="h-80 w-full rounded-xl" />;
 
   const categories = challenge?.config.goalCategories ?? [...DEFAULT_GOAL_CATEGORIES];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const db = getFirestoreDb();
+    if (!db || !user) return;
     setSubmitting(true);
     try {
       const payload = {
@@ -97,24 +80,26 @@ export function PersonalGoalPage() {
         expectedOutcome: expectedOutcome.trim(),
       };
       if (goal) {
-        await apiFetch(`/api/goals/${goal.id}`, {
-          method: "PATCH",
-          getToken: getAccessToken,
-          body: JSON.stringify(payload),
+        await revisePersonalGoal({
+          db,
+          uid: user.id,
+          enrollmentId,
+          input: payload,
         });
         toast.success("Personal goal updated and submitted for verification.");
       } else {
-        await apiFetch("/api/goals", {
-          method: "POST",
-          getToken: getAccessToken,
-          body: JSON.stringify(payload),
+        await createPersonalGoal({
+          db,
+          uid: user.id,
+          enrollmentId,
+          input: payload,
         });
         toast.success("Personal goal submitted for µLearn SBC verification.");
       }
       await queryClient.invalidateQueries({ queryKey: ["student"] });
       await refreshSession();
     } catch (err) {
-      toast.error(err instanceof ApiClientError ? err.message : "Failed to save goal.");
+      toast.error(err instanceof Error ? err.message : "Failed to save goal.");
     } finally {
       setSubmitting(false);
     }
@@ -230,15 +215,15 @@ export function PersonalGoalPage() {
         </CardContent>
       </Card>
 
-      {data && data.revisions.length > 0 && (
+      {goal && goal.revisions.length > 0 && (
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Revision History</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-xs text-[#625B70]">
-            {data.revisions.map((rev) => (
+            {goal.revisions.map((rev) => (
               <div
-                key={rev.id}
+                key={rev.version}
                 className="flex items-center justify-between rounded-lg border border-[#E7E0F0] px-3 py-2"
               >
                 <span>

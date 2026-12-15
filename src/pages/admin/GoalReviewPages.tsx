@@ -17,38 +17,24 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatePanel } from "@/components/shared/StatePanel";
 import { VerificationStatusBadge } from "@/components/shared/StatusBadge";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import { getFirestoreDb } from "@/lib/firebase/firestore";
 import { useAppAuth } from "@/providers/AuthProvider";
-
-interface GoalQueueItem {
-  goal: {
-    id: string;
-    title: string;
-    category: string;
-    description: string;
-    verificationStatus: "pending_review" | "approved" | "rejected";
-    updatedAt: string;
-  };
-  student: {
-    id: string;
-    fullName: string | null;
-    email: string;
-    department: string | null;
-    division: string | null;
-    muId: string | null;
-  };
-}
+import {
+  fetchAdminGoalDetail,
+  fetchAdminGoalsQueue,
+  reviewAdminGoal,
+} from "@/services/admin.service";
 
 export function AdminGoalsQueuePage() {
-  const { getAccessToken } = useAppAuth();
   const [statusFilter, setStatusFilter] = useState("pending_review");
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["admin", "goals", statusFilter],
-    queryFn: () =>
-      apiFetch<{ items: GoalQueueItem[] }>(`/api/admin/goals?status=${statusFilter}`, {
-        getToken: getAccessToken,
-      }),
+    queryFn: async () => {
+      const db = getFirestoreDb();
+      if (!db) throw new Error("Firestore not initialized.");
+      return fetchAdminGoalsQueue(db, statusFilter);
+    },
   });
 
   return (
@@ -85,7 +71,7 @@ export function AdminGoalsQueuePage() {
           description="Retry fetching queue."
           onRetry={() => void refetch()}
         />
-      ) : data.items.length === 0 ? (
+      ) : data.length === 0 ? (
         <StatePanel
           variant="empty"
           title="Goal review queue is clear"
@@ -93,7 +79,7 @@ export function AdminGoalsQueuePage() {
         />
       ) : (
         <div className="space-y-3">
-          {data.items.map(({ goal, student }) => (
+          {data.map(({ goal, student }) => (
             <Card key={goal.id}>
               <CardContent className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center">
                 <div className="space-y-1">
@@ -121,39 +107,19 @@ export function AdminGoalsQueuePage() {
   );
 }
 
-interface GoalDetailPayload {
-  goal: {
-    id: string;
-    title: string;
-    category: string;
-    description: string;
-    expectedOutcome: string;
-    verificationStatus: "pending_review" | "approved" | "rejected";
-    reviewerRemarks: string | null;
-    version: number;
-  };
-  student: {
-    id: string;
-    fullName: string | null;
-    email: string;
-    department: string | null;
-    division: string | null;
-    muId: string | null;
-    linkedinUrl: string | null;
-  };
-  revisions: Array<{ id: string; version: number; title: string; description: string; createdAt: string }>;
-}
-
 export function AdminGoalDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { getAccessToken } = useAppAuth();
+  const { user } = useAppAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["admin", "goal", id],
-    queryFn: () =>
-      apiFetch<GoalDetailPayload>(`/api/admin/goals/${id}`, { getToken: getAccessToken }),
+    queryFn: async () => {
+      const db = getFirestoreDb();
+      if (!db || !id) throw new Error("Missing goal ID.");
+      return fetchAdminGoalDetail(db, id);
+    },
     enabled: Boolean(id),
   });
 
@@ -172,33 +138,38 @@ export function AdminGoalDetailPage() {
     );
   }
 
-  const { goal, student, revisions } = data;
+  const { goal, student } = data;
 
   const submitDecision = async (decision: "approved" | "rejected") => {
+    const db = getFirestoreDb();
+    if (!db || !user) return;
     if (decision === "rejected" && remarks.trim().length < 5) {
       toast.error("Provide meaningful rejection remarks (at least 5 characters).");
       return;
     }
     setSubmitting(true);
     try {
-      await apiFetch(`/api/admin/goals/${goal.id}`, {
-        method: "PATCH",
-        getToken: getAccessToken,
-        body: JSON.stringify({
+      await reviewAdminGoal({
+        db,
+        adminUid: user.id,
+        adminEmail: user.email,
+        goalId: goal.id,
+        input: {
           decision,
           remarks: remarks.trim(),
           version: goal.version,
-        }),
+        },
       });
       await queryClient.invalidateQueries({ queryKey: ["admin"] });
       toast.success(decision === "approved" ? "Personal goal approved." : "Personal goal rejected.");
       navigate("/admin/goals");
     } catch (err) {
-      if (err instanceof ApiClientError && err.status === 409) {
+      const msg = err instanceof Error ? err.message : "Failed to save review.";
+      if (msg.includes("CONCURRENT_REVIEW")) {
         toast.error("Goal changed concurrently. Refreshing latest state.");
         await refetch();
       } else {
-        toast.error(err instanceof ApiClientError ? err.message : "Failed to save review.");
+        toast.error(msg);
       }
     } finally {
       setSubmitting(false);
@@ -292,15 +263,17 @@ export function AdminGoalDetailPage() {
             </CardContent>
           </Card>
 
-          {revisions.length > 0 && (
+          {goal.revisions.length > 0 && (
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">Previous Revisions</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2 text-xs text-[#625B70]">
-                {revisions.map((r) => (
-                  <div key={r.id} className="rounded-lg border border-[#E7E0F0] p-2.5">
-                    <p className="font-semibold text-[#181322]">v{r.version}: {r.title}</p>
+                {goal.revisions.map((r) => (
+                  <div key={r.version} className="rounded-lg border border-[#E7E0F0] p-2.5">
+                    <p className="font-semibold text-[#181322]">
+                      v{r.version}: {r.title}
+                    </p>
                   </div>
                 ))}
               </CardContent>
