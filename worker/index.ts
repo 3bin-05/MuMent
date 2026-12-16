@@ -1,13 +1,13 @@
-import { errorResponse, NotFoundError } from "@worker/lib/errors";
-import { logOperation } from "@worker/lib/logger";
+import { errorResponse, NotFoundError } from "./lib/errors";
+import { logOperation } from "./lib/logger";
 import {
   handleAuthorizeMediaDownload,
   handleConfirmMediaUpload,
   handleDeleteMediaAsset,
   handleSignMediaUpload,
-} from "@worker/routes/media";
-import { handleHealthCheck } from "@worker/routes/public";
-import type { Env, RequestContext } from "@worker/types";
+} from "./routes/media";
+import { handleHealthCheck } from "./routes/public";
+import type { Env, RequestContext } from "./types";
 
 /**
  * Minimal trusted Cloudflare Worker for µMENT:

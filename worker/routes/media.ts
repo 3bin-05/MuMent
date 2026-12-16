@@ -4,18 +4,18 @@ import {
   getCloudinaryConfig,
   signCloudinaryParams,
   validateMediaUploadRequest,
-} from "@worker/lib/cloudinary";
+} from "../lib/cloudinary";
 import {
   BadRequestError,
   ForbiddenError,
   jsonResponse,
   NotFoundError,
-} from "@worker/lib/errors";
+} from "../lib/errors";
 import {
   readFirestoreDocumentWithCallerToken,
   requireVerifiedFirebaseUser,
-} from "@worker/lib/firebase-auth";
-import type { RequestContext } from "@worker/types";
+} from "../lib/firebase-auth";
+import type { RequestContext } from "../types";
 
 const signUploadBodySchema = z
   .object({

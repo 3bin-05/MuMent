@@ -1,6 +1,6 @@
-import { FILE_UPLOAD_LIMITS } from "@shared/constants/programme";
-import { BadRequestError, PayloadTooLargeError, ServiceUnavailableError } from "@worker/lib/errors";
-import type { Env } from "@worker/types";
+import { FILE_UPLOAD_LIMITS } from "../../shared/constants/programme";
+import { BadRequestError, PayloadTooLargeError, ServiceUnavailableError } from "./errors";
+import type { Env } from "../types";
 
 export interface CloudinaryServerConfig {
   cloudName: string;

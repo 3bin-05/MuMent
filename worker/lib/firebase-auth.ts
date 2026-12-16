@@ -1,7 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { ForbiddenError, ServiceUnavailableError, UnauthorizedError } from "@worker/lib/errors";
-import type { Env } from "@worker/types";
-import type { UserRole } from "@shared/types/domain";
+import { ForbiddenError, ServiceUnavailableError, UnauthorizedError } from "./errors";
+import type { Env } from "../types";
+import type { UserRole } from "../../shared/types/domain";
 
 const FIREBASE_JWKS = createRemoteJWKSet(
   new URL(

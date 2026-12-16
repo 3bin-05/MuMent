@@ -1,5 +1,5 @@
-import { jsonResponse } from "@worker/lib/errors";
-import type { RequestContext } from "@worker/types";
+import { jsonResponse } from "../lib/errors";
+import type { RequestContext } from "../types";
 
 export async function handleHealthCheck(ctx: RequestContext): Promise<Response> {
   const firebaseConfigured = Boolean(ctx.env.FIREBASE_PROJECT_ID?.trim());

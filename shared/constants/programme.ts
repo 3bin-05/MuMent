@@ -1,4 +1,4 @@
-import type { ChallengeConfig } from "@shared/types/domain";
+import type { ChallengeConfig } from "../types/domain";
 
 export const PLATFORM_NAME = "µMENT";
 export const ORGANISATION_NAME = "µLearn SBC";
