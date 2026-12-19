@@ -1,6 +1,19 @@
 import { z } from "zod";
 import { APPROVED_LINKEDIN_HOSTS } from "@shared/constants/programme";
 
+const LINKEDIN_PLACEHOLDER_SLUGS = new Set([
+  "your-name",
+  "your-profile",
+  "username",
+  "user-name",
+  "profile",
+  "example",
+  "test",
+  "test-user",
+  "johndoe",
+  "john-doe",
+]);
+
 /**
  * Validates that a URL is an HTTPS/HTTP URL pointing to an exact approved LinkedIn host.
  * Prevents lookalike domains (e.g. linkedin.com.evil.com) and non-HTTP schemes (javascript:, data:).
@@ -18,11 +31,31 @@ export function isValidLinkedInUrl(raw: string): boolean {
   }
 }
 
+/**
+ * Validates a genuine personal LinkedIn profile URL (e.g. https://www.linkedin.com/in/username).
+ */
 export function isValidLinkedInProfileUrl(raw: string): boolean {
   if (!isValidLinkedInUrl(raw)) return false;
   try {
     const parsed = new URL(raw.trim());
-    return parsed.pathname.length > 1;
+    const match = /^\/in\/([a-zA-Z0-9%._-]{3,100})\/?$/.exec(parsed.pathname);
+    if (!match?.[1]) return false;
+    const slug = decodeURIComponent(match[1]).toLowerCase();
+    if (LINKEDIN_PLACEHOLDER_SLUGS.has(slug)) return false;
+    return /[a-z0-9]/i.test(slug);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Validates a genuine LinkedIn post / activity URL (e.g. /posts/..., /feed/update/..., /pulse/...).
+ */
+export function isValidLinkedInPostUrl(raw: string): boolean {
+  if (!isValidLinkedInUrl(raw)) return false;
+  try {
+    const parsed = new URL(raw.trim());
+    return /^\/(posts|feed\/update|pulse)\/[a-zA-Z0-9%._:/-]{4,}$/i.test(parsed.pathname);
   } catch {
     return false;
   }
@@ -97,7 +130,7 @@ export const linkedinProfileUrlSchema = z
   .min(1, "LinkedIn profile URL is required")
   .max(500)
   .refine(isValidLinkedInProfileUrl, {
-    message: "Provide a valid LinkedIn profile URL (linkedin.com/in/...)",
+    message: "Provide a genuine LinkedIn profile URL (https://www.linkedin.com/in/your-handle)",
   });
 
 export const linkedinPostUrlSchema = z
@@ -105,16 +138,20 @@ export const linkedinPostUrlSchema = z
   .trim()
   .min(1, "LinkedIn post URL is required")
   .max(500)
-  .refine(isValidLinkedInUrl, {
-    message: "Provide a valid LinkedIn post URL from linkedin.com",
+  .refine(isValidLinkedInPostUrl, {
+    message:
+      "Provide a genuine LinkedIn post URL (e.g. linkedin.com/posts/... or linkedin.com/feed/update/...)",
   });
 
 export const muIdSchema = z
   .string()
   .trim()
-  .min(3, "µ-ID is required")
+  .min(10, "µ-ID must end with @mulearn (e.g. yourname@mulearn)")
   .max(80, "µ-ID must be 80 characters or fewer")
-  .regex(/^[a-zA-Z0-9._@-]+$/, "µ-ID contains unsupported characters");
+  .regex(
+    /^[a-zA-Z0-9._-]{2,}@mulearn$/i,
+    "µ-ID must end with @mulearn (for example, yourname@mulearn)"
+  );
 
 export const contactNumberSchema = z
   .string()

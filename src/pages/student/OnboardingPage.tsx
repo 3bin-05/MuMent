@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { Check, ChevronLeft, ChevronRight, Upload } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, ExternalLink, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -95,7 +95,7 @@ export function OnboardingPage() {
       if (!muCheck.success) return setErrorMsg(muCheck.error.issues[0]?.message ?? "Invalid µ-ID.");
       if (!isValidLinkedInProfileUrl(linkedinUrl)) {
         return setErrorMsg(
-          "Enter a valid LinkedIn profile URL (e.g. https://www.linkedin.com/in/your-name)."
+          "Enter a genuine LinkedIn profile URL (e.g. https://www.linkedin.com/in/your-actual-handle)."
         );
       }
       const contactCheck = contactNumberSchema.safeParse(contactNumber);
@@ -278,8 +278,24 @@ export function OnboardingPage() {
                       required
                     />
                     <p className="text-xs text-[#625B70]">
-                      Must match your active µLearn dashboard identity. Each µ-ID belongs to one
+                      Must end with{" "}
+                      <code className="rounded bg-[#F3EEFC] px-1 py-0.5 font-mono text-[#6D28D9]">
+                        @mulearn
+                      </code>{" "}
+                      and match your active µLearn dashboard identity. Each µ-ID belongs to one
                       participant.
+                    </p>
+                    <p className="text-xs text-[#625B70]">
+                      Don&apos;t have a µ-ID yet?{" "}
+                      <a
+                        href="https://youtu.be/IwpOmzSqYao?si=9qJybN4kYAuDBkcV"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-medium text-[#6D28D9] hover:underline"
+                      >
+                        Create a µLearn account by following this video guide
+                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      </a>
                     </p>
                   </div>
                   <div className="space-y-1.5">

@@ -3,8 +3,10 @@ import {
   contactNumberSchema,
   dailySubmissionSchema,
   hasAllRequiredHashtags,
+  isValidLinkedInPostUrl,
   isValidLinkedInProfileUrl,
   isValidLinkedInUrl,
+  muIdSchema,
   onboardingRegistrationSchema,
   parseHashtagInput,
   profileUpdateSchema,
@@ -13,12 +15,32 @@ import { escapeCsvCell, sanitizeSpreadsheetCell } from "@shared/validation/sanit
 import { signCloudinaryParams, validateMediaUploadRequest } from "@worker/lib/cloudinary";
 
 describe("validation, URL safety, hashtag normalization, sanitization, and Cloudinary media rules", () => {
-  it("validates exact LinkedIn hostnames and blocks lookalike/malicious URLs", () => {
+  it("validates exact LinkedIn hostnames, genuine /in/ profile paths, and blocks lookalike/malicious URLs", () => {
     expect(isValidLinkedInUrl("https://www.linkedin.com/posts/student-123")).toBe(true);
-    expect(isValidLinkedInProfileUrl("https://in.linkedin.com/in/aarav-nair")).toBe(true);
+    expect(isValidLinkedInPostUrl("https://www.linkedin.com/posts/student-123")).toBe(true);
+    expect(
+      isValidLinkedInPostUrl("https://www.linkedin.com/feed/update/urn:li:activity:7123456789")
+    ).toBe(true);
+    expect(isValidLinkedInPostUrl("https://www.linkedin.com/in/aarav-nair")).toBe(false);
+    expect(isValidLinkedInProfileUrl("https://in.linkedin.com/in/aarav-nair?utm_source=share")).toBe(
+      true
+    );
+    expect(isValidLinkedInProfileUrl("https://www.linkedin.com/feed")).toBe(false);
+    expect(isValidLinkedInProfileUrl("https://www.linkedin.com/company/mulearn")).toBe(false);
+    expect(isValidLinkedInProfileUrl("https://www.linkedin.com/posts/aarav_123")).toBe(false);
+    expect(isValidLinkedInProfileUrl("https://www.linkedin.com/in/your-profile")).toBe(false);
     expect(isValidLinkedInUrl("https://linkedin.com.evil.com/in/aarav")).toBe(false);
     expect(isValidLinkedInUrl("https://my-linkedin.com/posts/123")).toBe(false);
     expect(isValidLinkedInUrl("javascript:alert(1)")).toBe(false);
+  });
+
+  it("enforces mandatory @mulearn suffix on µ-IDs", () => {
+    expect(muIdSchema.safeParse("aarav@mulearn").success).toBe(true);
+    expect(muIdSchema.safeParse("Ebin.Reji-05@MuLearn").success).toBe(true);
+    expect(muIdSchema.safeParse("aarav").success).toBe(false);
+    expect(muIdSchema.safeParse("aarav@gmail.com").success).toBe(false);
+    expect(muIdSchema.safeParse("@mulearn").success).toBe(false);
+    expect(muIdSchema.safeParse("a@mulearn").success).toBe(false);
   });
 
   it("normalizes hashtags case-insensitively and checks all required tags", () => {
