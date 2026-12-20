@@ -35,7 +35,42 @@ export const DEFAULT_ELIGIBLE_DEPARTMENTS = [
   "Biotechnology & Biochemical Engineering (BT)",
 ] as const;
 
-export const DEFAULT_ELIGIBLE_DIVISIONS = ["A", "B", "C", "S1", "S2"] as const;
+export const DEFAULT_ELIGIBLE_SEMESTERS = [
+  "S1",
+  "S2",
+  "S3",
+  "S4",
+  "S5",
+  "S6",
+  "S7",
+  "S8",
+] as const;
+
+export const DEFAULT_ELIGIBLE_DIVISIONS = ["A", "B", "C", "D"] as const;
+
+export const SEMESTER_ACADEMIC_YEAR_MAP: Record<
+  (typeof DEFAULT_ELIGIBLE_SEMESTERS)[number],
+  string
+> = {
+  S1: "First Year",
+  S2: "First Year",
+  S3: "Second Year",
+  S4: "Second Year",
+  S5: "Third Year",
+  S6: "Third Year",
+  S7: "Fourth Year",
+  S8: "Fourth Year",
+};
+
+export function getAcademicYearForSemester(semester: string): string {
+  const normalized = semester.trim().toUpperCase();
+  if (normalized in SEMESTER_ACADEMIC_YEAR_MAP) {
+    return SEMESTER_ACADEMIC_YEAR_MAP[
+      normalized as (typeof DEFAULT_ELIGIBLE_SEMESTERS)[number]
+    ];
+  }
+  return "";
+}
 
 export const DEFAULT_REQUIRED_HASHTAGS = ["#uMENT", "#uLearnSBC", "#AUDERE26"] as const;
 

@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { APPROVED_LINKEDIN_HOSTS } from "@shared/constants/programme";
+import {
+  APPROVED_LINKEDIN_HOSTS,
+  DEFAULT_ELIGIBLE_DIVISIONS,
+  DEFAULT_ELIGIBLE_SEMESTERS,
+} from "@shared/constants/programme";
 
 /**
  * Validates that a URL is an HTTPS/HTTP URL pointing to an exact approved LinkedIn host.
@@ -126,6 +130,14 @@ export const contactNumberSchema = z
     message: "Contact number must contain at least 10 digits",
   });
 
+export const semesterSchema = z.enum(DEFAULT_ELIGIBLE_SEMESTERS, {
+  errorMap: () => ({ message: "Select a valid class / semester (S1–S8)." }),
+});
+
+export const divisionSchema = z.enum(DEFAULT_ELIGIBLE_DIVISIONS, {
+  errorMap: () => ({ message: "Select a valid division (A–D)." }),
+});
+
 /**
  * Strict onboarding registration payload.
  * `.strict()` guarantees unexpected privileged fields such as `role: "admin"` are rejected.
@@ -134,7 +146,8 @@ export const onboardingRegistrationSchema = z
   .object({
     fullName: z.string().trim().min(2, "Full name is required").max(120),
     department: z.string().trim().min(2, "Department is required").max(120),
-    division: z.string().trim().min(1, "Class / Division is required").max(40),
+    semester: semesterSchema,
+    division: divisionSchema,
     academicYear: z.string().trim().max(40).optional().default(""),
     muId: muIdSchema,
     linkedinUrl: linkedinProfileUrlSchema,
@@ -155,6 +168,7 @@ export const profileUpdateSchema = z
   .object({
     fullName: z.string().trim().min(2).max(120).optional(),
     department: z.string().trim().min(2).max(120).optional(),
+    semester: semesterSchema.optional(),
     division: z.string().trim().min(1).max(40).optional(),
     academicYear: z.string().trim().max(40).optional(),
     linkedinUrl: linkedinProfileUrlSchema.optional(),
