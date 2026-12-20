@@ -167,9 +167,11 @@ export function App() {
             <OfflineBanner />
             <Suspense fallback={<RouteFallback />}>
               <Routes>
+                {/* Redesigned Home Page */}
+                <Route path="/" element={<HomePage />} />
+
                 {/* Public Routes */}
                 <Route element={<PublicLayout />}>
-                  <Route path="/" element={<HomePage />} />
                   <Route path="/about" element={<AboutPage />} />
                   <Route path="/how-it-works" element={<HowItWorksPage />} />
                   <Route path="/rules" element={<RulesPage />} />
