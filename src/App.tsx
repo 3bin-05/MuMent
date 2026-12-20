@@ -167,8 +167,9 @@ export function App() {
             <OfflineBanner />
             <Suspense fallback={<RouteFallback />}>
               <Routes>
-                {/* Redesigned Home Page */}
+                {/* Redesigned Home & Sign In Pages */}
                 <Route path="/" element={<HomePage />} />
+                <Route path="/login" element={<AuthEntryPage mode="login" />} />
 
                 {/* Public Routes */}
                 <Route element={<PublicLayout />}>
@@ -176,8 +177,6 @@ export function App() {
                   <Route path="/how-it-works" element={<HowItWorksPage />} />
                   <Route path="/rules" element={<RulesPage />} />
                   <Route path="/faq" element={<FaqPage />} />
-                  <Route path="/login" element={<AuthEntryPage mode="login" />} />
-                  <Route path="/register" element={<AuthEntryPage mode="register" />} />
                   <Route path="/privacy" element={<PrivacyPage />} />
                   <Route path="/terms" element={<TermsPage />} />
                   <Route path="/contact" element={<ContactPage />} />
@@ -185,7 +184,8 @@ export function App() {
                   <Route path="*" element={<NotFoundPage />} />
                 </Route>
 
-                {/* Onboarding */}
+                {/* Onboarding & Direct 4-Step Registration */}
+                <Route path="/register" element={<OnboardingPage />} />
                 <Route element={<RequireAuth />}>
                   <Route path="/onboarding" element={<OnboardingPage />} />
                 </Route>
