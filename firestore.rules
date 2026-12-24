@@ -80,6 +80,10 @@ service cloud.firestore {
       allow create: if isStudent()
         && request.auth.uid == uid
         && request.resource.data.uid == uid
+        && request.resource.data.normalizedMuId is string
+        && request.resource.data.normalizedMuId.matches('^[a-z0-9._-]{2,}@mulearn$')
+        && request.resource.data.linkedinUrl is string
+        && request.resource.data.linkedinUrl.matches('^https?://([a-z]+\\.)?linkedin\\.com/in/[a-zA-Z0-9%._-]{3,100}/?(\\?.*)?$')
         && request.resource.data.contactNumber is string
         && request.resource.data.contactNumber.size() >= 10
         && request.resource.data.rulesAcknowledged == true;
@@ -105,6 +109,7 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isStudent()
         && request.resource.data.uid == request.auth.uid
+        && normalizedMuId.matches('^[a-z0-9._-]{2,}@mulearn$')
         && !exists(/databases/$(database)/documents/muIdRegistry/$(normalizedMuId));
       allow update, delete: if false;
     }

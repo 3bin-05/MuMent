@@ -186,6 +186,7 @@ export function ProfileEditPage() {
                 type="url"
                 value={linkedinUrl}
                 onChange={(e) => setLinkedinUrl(e.target.value)}
+                placeholder="https://www.linkedin.com/in/your-handle"
                 required
               />
             </div>

@@ -438,7 +438,7 @@ function RegistrationSteps() {
     }
     if (!isValidLinkedInProfileUrl(linkedinUrl)) {
       errs.linkedinUrl =
-        "Enter a valid LinkedIn profile URL (e.g. https://www.linkedin.com/in/your-name).";
+        "Enter a genuine LinkedIn profile URL (e.g. https://www.linkedin.com/in/your-actual-handle).";
     }
     const contactCheck = contactNumberSchema.safeParse(contactNumber);
     if (!contactCheck.success) {
@@ -930,12 +930,16 @@ function RegistrationSteps() {
                     <p className="text-xs text-[#B91C1C]">{fieldErrors.muId}</p>
                   )}
                   <p className="text-[12px] leading-[18px] text-[#625B70]">
-                    Use your active µLearn dashboard ID. Each µ-ID belongs to one
+                    Must end with{" "}
+                    <code className="rounded bg-[#F3EEFC] px-1 py-0.5 font-mono text-[#6D28D9]">
+                      @mulearn
+                    </code>{" "}
+                    and match your active µLearn dashboard identity. Each µ-ID belongs to one
                     participant.
                     <br />
                     Don’t have a µ-ID yet?{" "}
                     <a
-                      href="https://youtu.be/oY1ygHC1uFQ"
+                      href="https://youtu.be/IwpOmzSqYao?si=9qJybN4kYAuDBkcV"
                       target="_blank"
                       rel="noopener noreferrer"
                       className="font-semibold text-[#6D28D9] transition-colors hover:text-[#5B21B6] hover:underline"
@@ -961,7 +965,7 @@ function RegistrationSteps() {
                         setLinkedinUrl(e.target.value);
                         clearFieldError("linkedinUrl");
                       }}
-                      placeholder="https://www.linkedin.com/in/your-profile"
+                      placeholder="https://www.linkedin.com/in/your-handle"
                       required
                       className={`${FIELD_INPUT_CLASS} ${isLinkedInValid ? "pr-10" : ""}`}
                     />
