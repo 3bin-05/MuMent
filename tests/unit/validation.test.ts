@@ -56,13 +56,23 @@ describe("validation, URL safety, hashtag normalization, sanitization, and Cloud
     const validBase = {
       fullName: "Aarav Nair",
       department: "Computer Science & Engineering (CSE)",
-      division: "A",
+      semester: "S1" as const,
+      division: "A" as const,
+      academicYear: "First Year",
       muId: "aarav@mulearn",
       linkedinUrl: "https://www.linkedin.com/in/aarav",
       contactNumber: "+91 98765 43210",
       rulesAcknowledged: true as const,
     };
     expect(onboardingRegistrationSchema.safeParse(validBase).success).toBe(true);
+
+    // Rejects mixing semester & division options or omitting semester
+    expect(
+      onboardingRegistrationSchema.safeParse({ ...validBase, division: "S1" }).success
+    ).toBe(false);
+    expect(
+      onboardingRegistrationSchema.safeParse({ ...validBase, semester: "A" }).success
+    ).toBe(false);
 
     const reg = onboardingRegistrationSchema.safeParse({
       ...validBase,
@@ -72,6 +82,9 @@ describe("validation, URL safety, hashtag normalization, sanitization, and Cloud
 
     expect(contactNumberSchema.safeParse("12345").success).toBe(false);
     expect(contactNumberSchema.safeParse("+91 9876543210").success).toBe(true);
+
+    // Backward-compatible profile updates for existing records
+    expect(profileUpdateSchema.safeParse({ division: "S1" }).success).toBe(true);
 
     const patch = profileUpdateSchema.safeParse({
       fullName: "Aarav Nair",

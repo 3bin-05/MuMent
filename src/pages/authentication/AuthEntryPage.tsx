@@ -3,6 +3,7 @@ import { ArrowRight, ShieldCheck, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { SignInView } from "@/components/auth/SignInView";
 import { useAppAuth } from "@/providers/AuthProvider";
 
 export function AuthEntryPage({ mode }: { mode: "login" | "register" }) {
@@ -21,6 +22,17 @@ export function AuthEntryPage({ mode }: { mode: "login" | "register" }) {
     if (isAdmin) return <Navigate to="/admin/dashboard" replace />;
     if (!onboardingCompleted) return <Navigate to="/onboarding" replace />;
     return <Navigate to="/student/dashboard" replace />;
+  }
+
+  if (mode === "login") {
+    return (
+      <SignInView
+        isLoading={isLoading}
+        firebaseReady={firebaseReady}
+        authError={authError}
+        onGoogleSignIn={() => void signIn()}
+      />
+    );
   }
 
   return (

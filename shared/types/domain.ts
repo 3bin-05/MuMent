@@ -51,6 +51,7 @@ export interface StudentProfile {
   id: string;
   userId: string;
   department: string;
+  semester?: string | null;
   division: string;
   academicYear: string | null;
   muId: string;

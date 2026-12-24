@@ -7,7 +7,7 @@ import {
   updateDoc,
   type Firestore,
 } from "firebase/firestore";
-import { POLICY_VERSION } from "@shared/constants/programme";
+import { getAcademicYearForSemester, POLICY_VERSION } from "@shared/constants/programme";
 import {
   normalizeEmail,
   normalizeMuId,
@@ -46,6 +46,7 @@ export function mapStudentProfileDoc(uid: string, d: Record<string, unknown>): S
     id: uid,
     userId: uid,
     department: String(d["department"] ?? ""),
+    semester: typeof d["semester"] === "string" ? d["semester"] : null,
     division: String(d["division"] ?? ""),
     academicYear: typeof d["academicYear"] === "string" ? d["academicYear"] : null,
     muId: String(d["muId"] ?? ""),
@@ -83,6 +84,7 @@ export async function completeStudentOnboarding(params: {
 
   const data = parsed.data;
   const normalizedMuId = normalizeMuId(data.muId);
+  const derivedAcademicYear = getAcademicYearForSemester(data.semester) || data.academicYear || null;
   const enrollmentId = `${PRIMARY_CHALLENGE_ID}_${params.uid}`;
   const finalAvatarUrl =
     !data.useOAuthAvatar && params.avatarUrlOverride
@@ -134,8 +136,9 @@ export async function completeStudentOnboarding(params: {
       email: params.email,
       normalizedEmail: normalizeEmail(params.email),
       department: data.department,
+      semester: data.semester,
       division: data.division,
-      academicYear: data.academicYear || null,
+      academicYear: derivedAcademicYear,
       muId: data.muId.trim(),
       normalizedMuId,
       linkedinUrl: data.linkedinUrl,
@@ -186,8 +189,9 @@ export async function completeStudentOnboarding(params: {
     id: params.uid,
     userId: params.uid,
     department: data.department,
+    semester: data.semester,
     division: data.division,
-    academicYear: data.academicYear || null,
+    academicYear: derivedAcademicYear,
     muId: data.muId.trim(),
     normalizedMuId,
     linkedinUrl: data.linkedinUrl,
