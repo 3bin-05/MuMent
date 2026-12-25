@@ -7,8 +7,13 @@ import {
   useReducedMotion,
   useSpring,
 } from "motion/react";
-import dailyCalendarImg from "@/assets/daily-calendar-3d.png";
-import dailyCheckBadgeImg from "@/assets/daily-check-badge.png";
+import { OptimizedPicture } from "@/components/shared/OptimizedPicture";
+import dailyCalAvif300 from "@/assets/optimized/daily-calendar-3d-300.avif";
+import dailyCalAvif600 from "@/assets/optimized/daily-calendar-3d-600.avif";
+import dailyCalWebp300 from "@/assets/optimized/daily-calendar-3d-300.webp";
+import dailyCalWebp600 from "@/assets/optimized/daily-calendar-3d-600.webp";
+import dailyCheckBadgeAvif from "@/assets/optimized/daily-check-badge-144.avif";
+import dailyCheckBadgeWebp from "@/assets/optimized/daily-check-badge-144.webp";
 
 interface CalendarSlot {
   id: string;
@@ -167,8 +172,15 @@ export function InteractiveDailyCalendar() {
           />
 
           {/* Original rounded glossy lavender 3D calendar base (6 recessed slots) */}
-          <img
-            src={dailyCalendarImg}
+          <OptimizedPicture
+            src={dailyCalWebp600}
+            avifSrcSet={`${dailyCalAvif300} 300w, ${dailyCalAvif600} 600w`}
+            webpSrcSet={`${dailyCalWebp300} 300w, ${dailyCalWebp600} 600w`}
+            sizes="(max-width: 639px) 260px, 285px"
+            width={600}
+            height={600}
+            loading="lazy"
+            decoding="async"
             alt="Glossy purple 3D calendar illustration with a checkmark"
             draggable={false}
             className="pointer-events-none h-full w-full object-contain drop-shadow-[0_18px_28px_rgba(76,29,149,0.24)] select-none"
@@ -217,12 +229,18 @@ export function InteractiveDailyCalendar() {
                 {/* Checked 3D glossy purple tile with white checkmark (spring pop in/out) */}
                 <AnimatePresence initial={false}>
                   {isChecked && (
-                    <motion.img
-                      key="checked-badge"
-                      src={dailyCheckBadgeImg}
-                      alt=""
-                      aria-hidden="true"
-                      draggable={false}
+                    <picture className="contents">
+                      <source type="image/avif" srcSet={dailyCheckBadgeAvif} />
+                      <motion.img
+                        key="checked-badge"
+                        src={dailyCheckBadgeWebp}
+                        width={144}
+                        height={145}
+                        loading="lazy"
+                        decoding="async"
+                        alt=""
+                        aria-hidden="true"
+                        draggable={false}
                       initial={
                         prefersReducedMotion
                           ? { opacity: 1, scale: 1 }
@@ -243,7 +261,8 @@ export function InteractiveDailyCalendar() {
                         maxWidth: "none",
                       }}
                       className="pointer-events-none absolute object-contain drop-shadow-[0_8px_14px_rgba(91,33,182,0.28)] select-none"
-                    />
+                      />
+                    </picture>
                   )}
                 </AnimatePresence>
               </motion.button>

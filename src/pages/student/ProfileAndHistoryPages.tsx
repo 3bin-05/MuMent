@@ -2,11 +2,22 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, ChevronDown, ChevronUp, ExternalLink, FileDown, Pencil } from "lucide-react";
+import { formatInTimeZone } from "date-fns-tz";
+import {
+  ArrowLeft,
+  Calendar,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  FileDown,
+  Pencil,
+  Target,
+} from "lucide-react";
 import { doc, getDoc } from "firebase/firestore";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -14,11 +25,17 @@ import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Avatar, AvatarFallback, AvatarImage, getInitials } from "@/components/ui/avatar";
 import { StatePanel } from "@/components/shared/StatePanel";
-import { EligibilityBadge, VerificationStatusBadge } from "@/components/shared/StatusBadge";
 import {
-  ConsistencyCalendar,
-  type CalendarSubmissionInfo,
-} from "@/components/student/ConsistencyCalendar";
+  DayStatusBadge,
+  EligibilityBadge,
+  VerificationStatusBadge,
+} from "@/components/shared/StatusBadge";
+import type { CalendarSubmissionInfo } from "@/components/student/ConsistencyCalendar";
+import {
+  DayStatusDot,
+  formatIstShortDateRange,
+  MonthlyConsistencyGrid,
+} from "@/components/student/MonthlyConsistencyGrid";
 import { getFirestoreDb } from "@/lib/firebase/firestore";
 import { useStudentDashboard } from "@/hooks/useStudentDashboard";
 import { useAppAuth } from "@/providers/AuthProvider";
@@ -27,12 +44,59 @@ import {
   editDailySubmissionInWindow,
   fetchSubmissionDetail,
 } from "@/services/submission.service";
-import { formatIstDateTime } from "@shared/challenge-time";
-import { isWindowOpen } from "@shared/challenge-time";
+import { DEFAULT_TIMEZONE } from "@shared/constants/programme";
+import { formatIstDateTime, isWindowOpen } from "@shared/challenge-time";
+import type { DayEvaluation } from "@shared/eligibility";
+import type { DayCalendarStatus } from "@shared/types/domain";
 import { parseHashtagInput } from "@shared/validation/schemas";
+
+const DAY_STATUS_PILL_TEXT: Record<DayCalendarStatus, string> = {
+  verified: "Verified",
+  pending_review: "Pending review",
+  rejected: "Rejected",
+  missed: "Missed",
+  window_open: "Window open",
+  window_not_open: "Upcoming",
+  upcoming: "Upcoming",
+};
+
+const DAY_STATUS_PILL_CLASS: Record<DayCalendarStatus, string> = {
+  verified: "border-[#BBF7D0] bg-[#F0FDF4] text-[#15803D]",
+  pending_review: "border-[#DDD6FE] bg-[#F3EEFC] text-[#6D28D9]",
+  rejected: "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]",
+  missed: "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]",
+  window_open: "border-[#8B5CF6] bg-[#F5F0FF] text-[#6D28D9]",
+  window_not_open: "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]",
+  upcoming: "border-[#E7E0F0] bg-[#F6F4FA] text-[#4A4358]",
+};
+
+function formatCompactIstWindow(
+  openIso: string,
+  closeIso: string,
+  timeZone = DEFAULT_TIMEZONE,
+): string {
+  const openDate = new Date(openIso);
+  const closeInclusive = new Date(Date.parse(closeIso) - 60_000);
+  const openDay = formatInTimeZone(openDate, timeZone, "d MMM");
+  const closeDay = formatInTimeZone(closeInclusive, timeZone, "d MMM");
+  const openTime = formatInTimeZone(openDate, timeZone, "HH:mm");
+  const closeTime = formatInTimeZone(closeInclusive, timeZone, "HH:mm");
+  if (openDay === closeDay) {
+    return `${openDay} · ${openTime} – ${closeTime}`;
+  }
+  return `${openDay} ${openTime} – ${closeDay} ${closeTime}`;
+}
+
+function maskContactNumber(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (trimmed.length <= 4) return trimmed;
+  return `••••••${trimmed.slice(-4)}`;
+}
 
 export function CalendarPage() {
   const dash = useStudentDashboard();
+  const [selectedDayNum, setSelectedDayNum] = useState<number | null>(null);
 
   const submissionsByDay = useMemo(() => {
     const map = new Map<number, CalendarSubmissionInfo>();
@@ -52,7 +116,7 @@ export function CalendarPage() {
     return map;
   }, [dash.data?.submissions]);
 
-  if (dash.isLoading) return <Skeleton className="h-96 w-full rounded-xl" />;
+  if (dash.isLoading) return <Skeleton className="h-96 w-full rounded-[14px]" />;
   if (dash.isError || !dash.data) {
     return (
       <StatePanel
@@ -64,24 +128,180 @@ export function CalendarPage() {
     );
   }
 
+  const { challenge, consistency, activeWindow } = dash.data;
+  const days = consistency.days;
+  const defaultDay =
+    activeWindow?.dayNumber ??
+    days.find((d) => d.status === "window_open")?.dayNumber ??
+    days[0]?.dayNumber ??
+    null;
+  const activeDayNumber = selectedDayNum ?? defaultDay;
+  const selectedDay = days.find((d) => d.dayNumber === activeDayNumber) ?? days[0] ?? null;
+  const selectedSub = selectedDay ? submissionsByDay.get(selectedDay.dayNumber) ?? null : null;
+
+  const dateSpanLabel =
+    challenge.activityStartDate && challenge.activityEndDate
+      ? formatIstShortDateRange(
+          challenge.activityStartDate,
+          challenge.activityEndDate,
+          challenge.timezone,
+        )
+      : null;
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div>
-        <h1 className="font-heading text-2xl font-bold text-[#181322]">
+        <h1 className="font-heading text-[26px] leading-[32px] font-bold tracking-[-0.03em] text-[#110D1B] sm:text-[28px] sm:leading-[34px]">
           30-Day Consistency Calendar
         </h1>
-        <p className="text-sm text-[#625B70]">
-          Select any day cell to inspect its IST submission window, activity, and review feedback.
+        <p className="mt-1 text-[13.5px] leading-[19px] text-[#625B70]">
+          View your daily activity, submission windows and review feedback.
         </p>
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px] text-[#4A4358]">
+          {dateSpanLabel && (
+            <>
+              <span className="inline-flex items-center gap-1.5">
+                <Calendar className="h-3.5 w-3.5 text-[#625B70]" aria-hidden="true" />
+                <span>{dateSpanLabel}</span>
+              </span>
+              <span aria-hidden="true" className="text-[#D3C6E6]">
+                |
+              </span>
+            </>
+          )}
+          <span className="inline-flex items-center gap-1.5">
+            <Target className="h-3.5 w-3.5 text-[#625B70]" aria-hidden="true" />
+            <span className="tabular-nums">
+              {consistency.verifiedDays} of {consistency.totalDays || 30} days verified
+            </span>
+          </span>
+        </div>
       </div>
-      <Card>
-        <CardContent className="pt-6">
-          <ConsistencyCalendar
-            days={dash.data.consistency.days}
-            submissionsByDay={submissionsByDay}
-          />
-        </CardContent>
-      </Card>
+
+      {days.length === 0 ? (
+        <div className="rounded-[14px] border border-[#E7E0F0] bg-white p-8 text-center text-sm text-[#625B70]">
+          The 30-day calendar schedule will appear once programme dates are configured by µLearn SBC.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+          <div className="rounded-[14px] border border-[#E7E0F0] bg-white p-5 sm:p-6 lg:col-span-8">
+            <MonthlyConsistencyGrid
+              days={days}
+              selectedDayNumber={selectedDay?.dayNumber ?? null}
+              onSelectDay={(day) => setSelectedDayNum(day.dayNumber)}
+              splitHeaderControls
+            />
+          </div>
+
+          <aside
+            aria-label="Selected day details"
+            className="rounded-[14px] border border-[#E7E0F0] bg-white p-5 sm:p-6 lg:col-span-4"
+          >
+            {selectedDay ? (
+              <div>
+                <h2 className="font-heading text-[22px] leading-[28px] font-bold tracking-[-0.02em] text-[#110D1B]">
+                  Day {selectedDay.dayNumber}
+                </h2>
+                <p className="mt-0.5 text-[13px] text-[#625B70]">
+                  {formatInTimeZone(
+                    new Date(`${selectedDay.activityDate}T12:00:00Z`),
+                    challenge.timezone,
+                    "EEEE, d MMMM yyyy",
+                  )}
+                </p>
+
+                <span
+                  className={`mt-3 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] font-medium ${DAY_STATUS_PILL_CLASS[selectedDay.status]}`}
+                >
+                  <DayStatusDot status={selectedDay.status} />
+                  <span>{DAY_STATUS_PILL_TEXT[selectedDay.status]}</span>
+                </span>
+
+                <div className="mt-5 space-y-4 border-t border-[#F0ECF7] pt-4 text-[13px]">
+                  <div>
+                    <p className="font-semibold text-[#181322]">Submission window (IST)</p>
+                    <p className="mt-0.5 text-[#4A4358] tabular-nums">
+                      {formatCompactIstWindow(
+                        selectedDay.submissionOpenAt,
+                        selectedDay.effectiveCloseAt,
+                        challenge.timezone,
+                      )}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="font-semibold text-[#181322]">Daily activity</p>
+                    {selectedSub ? (
+                      <div className="mt-1 space-y-2 text-[#4A4358]">
+                        <p className="whitespace-pre-wrap text-[#181322]">
+                          {selectedSub.activityDescription}
+                        </p>
+                        {selectedSub.tasks.length > 0 && (
+                          <p className="text-[12px] text-[#625B70]">
+                            µLearn: {selectedSub.tasks.map((t) => t.title).join(", ")}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-3 pt-1 text-[12px]">
+                          <a
+                            href={selectedSub.linkedinPostUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-medium text-[#6D28D9] hover:underline"
+                          >
+                            LinkedIn post
+                            <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                          </a>
+                          <Link
+                            to={`/student/submissions/${selectedSub.id}`}
+                            className="font-semibold text-[#6D28D9] hover:underline"
+                          >
+                            Inspect details →
+                          </Link>
+                        </div>
+                      </div>
+                    ) : selectedDay.status === "window_open" ? (
+                      <div className="mt-1.5 space-y-2.5">
+                        <p className="text-[#4A4358]">
+                          Window is open now. Submit your daily goal progress before midnight IST.
+                        </p>
+                        <Link
+                          to="/student/submit"
+                          className="inline-flex items-center justify-center rounded-[10px] bg-[#6D28D9] px-3.5 py-2 text-[12.5px] font-semibold text-white transition-colors hover:bg-[#5B21B6]"
+                        >
+                          Submit Day {selectedDay.dayNumber} →
+                        </Link>
+                      </div>
+                    ) : (
+                      <p className="mt-0.5 text-[#625B70]">No activity submitted yet.</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <p className="font-semibold text-[#181322]">Review feedback</p>
+                    <p className="mt-0.5 text-[#625B70]">
+                      {selectedSub?.reviewerRemarks || "No feedback yet."}
+                    </p>
+                  </div>
+                </div>
+
+                <p className="mt-5 border-t border-[#F0ECF7] pt-3.5 text-[12px] italic text-[#898394]">
+                  {selectedDay.status === "window_open"
+                    ? "Submit before the window closes at 23:59 IST."
+                    : selectedDay.status === "missed"
+                      ? "Submission window closed with no entry recorded."
+                      : selectedDay.status === "verified"
+                        ? "Verified by µLearn SBC coordinator."
+                        : selectedDay.status === "pending_review"
+                          ? "Awaiting µLearn SBC coordinator review."
+                          : "Submissions open the following day."}
+                </p>
+              </div>
+            ) : (
+              <p className="text-sm text-[#625B70]">Select a day on the calendar to inspect details.</p>
+            )}
+          </aside>
+        </div>
+      )}
     </div>
   );
 }
@@ -474,6 +694,7 @@ export function ProfilePage() {
   const { user, studentProfile } = useAppAuth();
   const dash = useStudentDashboard();
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [modalDay, setModalDay] = useState<DayEvaluation | null>(null);
 
   const submissionsByDay = useMemo(() => {
     const map = new Map<number, CalendarSubmissionInfo>();
@@ -493,7 +714,7 @@ export function ProfilePage() {
     return map;
   }, [dash.data?.submissions]);
 
-  if (dash.isLoading) return <Skeleton className="h-96 w-full rounded-xl" />;
+  if (dash.isLoading) return <Skeleton className="h-96 w-full rounded-[14px]" />;
   if (dash.isError || !dash.data) {
     return (
       <StatePanel
@@ -505,184 +726,339 @@ export function ProfilePage() {
     );
   }
 
-  const { goal, consistency, submissions } = dash.data;
+  const { goal, consistency, submissions, activeWindow } = dash.data;
+  const maskedContact = maskContactNumber(studentProfile?.contactNumber);
+  const selectedModalSub = modalDay ? submissionsByDay.get(modalDay.dayNumber) ?? null : null;
+  const highlightDayNumber =
+    modalDay?.dayNumber ??
+    activeWindow?.dayNumber ??
+    consistency.days.find((d) => d.status === "window_open")?.dayNumber ??
+    consistency.days[0]?.dayNumber ??
+    null;
 
   return (
-    <div className="space-y-6">
-      <Card>
-        <CardContent className="flex flex-col justify-between gap-6 p-6 sm:flex-row sm:items-center">
-          <div className="flex items-center gap-4">
-            <Avatar className="h-20 w-20">
-              {user?.avatarUrl ? (
-                <AvatarImage src={user.avatarUrl} alt={user.fullName ?? "Student"} />
-              ) : null}
-              <AvatarFallback className="text-xl">{getInitials(user?.fullName)}</AvatarFallback>
-            </Avatar>
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="font-heading text-2xl font-bold text-[#181322]">
-                  {user?.fullName || "Participant"}
-                </h1>
-                <EligibilityBadge status={consistency.eligibilityStatus} />
-              </div>
-              <p className="text-sm text-[#625B70]">
-                {studentProfile?.department} · Division {studentProfile?.division}
-              </p>
-              <div className="flex flex-wrap gap-4 pt-1 text-xs text-[#625B70]">
-                <span>
-                  <strong className="text-[#181322]">µ-ID:</strong> {studentProfile?.muId}
-                </span>
-                {studentProfile?.contactNumber && (
-                  <span>
-                    <strong className="text-[#181322]">Contact:</strong>{" "}
-                    {studentProfile.contactNumber}
+    <div className="space-y-4">
+      <h1 className="font-heading text-[26px] leading-[32px] font-bold tracking-[-0.03em] text-[#110D1B] sm:text-[28px] sm:leading-[34px]">
+        Profile
+      </h1>
+
+      {/* Identity Header Card */}
+      <div className="flex flex-col justify-between gap-5 rounded-[14px] border border-[#E7E0F0] bg-white p-5 sm:flex-row sm:items-center sm:p-6">
+        <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
+          <Avatar className="h-16 w-16 shrink-0 sm:h-[72px] sm:w-[72px]">
+            {user?.avatarUrl ? (
+              <AvatarImage src={user.avatarUrl} alt={user.fullName ?? "Student"} />
+            ) : null}
+            <AvatarFallback className="text-xl font-semibold">
+              {getInitials(user?.fullName)}
+            </AvatarFallback>
+          </Avatar>
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="font-heading text-[20px] leading-[26px] font-bold text-[#110D1B]">
+                {user?.fullName || "Participant"}
+              </h2>
+              <EligibilityBadge status={consistency.eligibilityStatus} />
+            </div>
+            <p className="text-[13.5px] text-[#4A4358]">
+              {studentProfile?.department} · Division {studentProfile?.division}
+            </p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-[12.5px] text-[#4A4358]">
+              <span>
+                <strong className="font-semibold text-[#181322]">µ-ID:</strong>{" "}
+                {studentProfile?.muId}
+              </span>
+              {maskedContact && (
+                <>
+                  <span aria-hidden="true" className="text-[#D3C6E6]">
+                    |
                   </span>
-                )}
-                {studentProfile?.linkedinUrl && (
+                  <span>
+                    <strong className="font-semibold text-[#181322]">Contact:</strong>{" "}
+                    {maskedContact}
+                  </span>
+                </>
+              )}
+              {studentProfile?.linkedinUrl && (
+                <>
+                  <span aria-hidden="true" className="text-[#D3C6E6]">
+                    |
+                  </span>
                   <a
                     href={studentProfile.linkedinUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[#6D28D9] hover:underline"
+                    className="inline-flex items-center gap-1 font-medium text-[#6D28D9] hover:underline"
                   >
-                    LinkedIn Profile <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    LinkedIn profile
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   </a>
-                )}
-              </div>
+                </>
+              )}
             </div>
           </div>
+        </div>
 
-          <Button asChild variant="outline" size="sm">
-            <Link to="/student/profile/edit">
-              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-              Edit permitted details
-            </Link>
-          </Button>
-        </CardContent>
-      </Card>
+        <Link
+          to="/student/profile/edit"
+          className="inline-flex shrink-0 items-center justify-center gap-1.5 self-start rounded-[10px] border border-[#E7E0F0] bg-white px-3.5 py-2 text-[13px] font-medium text-[#181322] transition-colors hover:bg-[#F9F7FD] sm:self-center"
+        >
+          <Pencil className="h-3.5 w-3.5 text-[#4A4358]" aria-hidden="true" />
+          <span>Edit details</span>
+        </Link>
+      </div>
 
-      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
+      {/* 6-Metric Summary Bar */}
+      <div className="grid grid-cols-2 gap-4 rounded-[14px] border border-[#E7E0F0] bg-white px-5 py-4 sm:grid-cols-3 lg:grid-cols-6">
         {[
-          { label: "Current Streak", val: `${consistency.currentStreak}d` },
-          { label: "Longest Streak", val: `${consistency.longestStreak}d` },
+          { label: "Current streak", val: `${consistency.currentStreak} days` },
+          { label: "Longest streak", val: `${consistency.longestStreak} days` },
           { label: "Submitted", val: `${consistency.submittedDays}/${consistency.totalDays || 30}` },
           { label: "Verified", val: `${consistency.verifiedDays}/${consistency.totalDays || 30}` },
-          { label: "Missed Days", val: `${consistency.missedDays}` },
-          { label: "µLearn Tasks", val: `${consistency.totalMulearnTasks}` },
+          { label: "Missed days", val: `${consistency.missedDays}` },
+          { label: "µLearn tasks", val: `${consistency.totalMulearnTasks}` },
         ].map((m) => (
-          <Card key={m.label}>
-            <CardContent className="p-4">
-              <p className="text-xs text-[#625B70]">{m.label}</p>
-              <p className="mt-1 font-heading text-xl font-bold tabular-nums text-[#181322]">
-                {m.val}
-              </p>
-            </CardContent>
-          </Card>
+          <div key={m.label}>
+            <p className="text-[12px] font-medium text-[#625B70]">{m.label}</p>
+            <p className="mt-1 font-heading text-[20px] leading-[26px] font-bold text-[#110D1B] tabular-nums">
+              {m.val}
+            </p>
+          </div>
         ))}
       </div>
 
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <CardDescription>Approved Personal Goal</CardDescription>
-              <CardTitle className="mt-1">{goal?.title ?? "No goal submitted"}</CardTitle>
+      {/* Lower Two-Column Split: 30-Day Calendar (Left) + Personal Goal & Activity Timeline (Right) */}
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+        <div className="rounded-[14px] border border-[#E7E0F0] bg-white p-5 sm:p-6 lg:col-span-7">
+          <h2 className="mb-3 font-heading text-[16px] leading-[22px] font-bold text-[#110D1B]">
+            30-day consistency calendar
+          </h2>
+          {consistency.days.length === 0 ? (
+            <div className="rounded-xl border border-[#E7E0F0] bg-[#F9F7FD] p-6 text-center text-sm text-[#625B70]">
+              The 30-day calendar schedule will appear once programme dates are configured by µLearn SBC.
             </div>
-            {goal && <VerificationStatusBadge status={goal.verificationStatus} />}
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3 text-sm text-[#625B70]">
-          {goal && <p>{goal.description}</p>}
-          <div className="space-y-1.5 pt-2">
-            <div className="flex justify-between text-xs">
-              <span>Verified completion progress</span>
-              <span className="font-semibold tabular-nums">
-                {consistency.verifiedCompletionPercent}%
-              </span>
-            </div>
-            <Progress value={consistency.verifiedCompletionPercent} />
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">30-Day Consistency Map</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ConsistencyCalendar days={consistency.days} submissionsByDay={submissionsByDay} />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Complete Activity Timeline</CardTitle>
-          <CardDescription>
-            Historical activities are preserved permanently, even if your consistency streak breaks.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {submissions.length === 0 ? (
-            <p className="text-sm text-[#898394]">No daily activities logged yet.</p>
           ) : (
-            submissions.map((s) => {
-              const open = expandedId === s.id;
-              return (
-                <div key={s.id} className="rounded-xl border border-[#E7E0F0] bg-white">
-                  <button
-                    type="button"
-                    onClick={() => setExpandedId(open ? null : s.id)}
-                    className="flex w-full items-center justify-between gap-3 p-4 text-left cursor-pointer"
-                  >
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <Badge variant="purple">Day {s.dayNumber}</Badge>
-                      <VerificationStatusBadge status={s.status} />
-                      <span className="text-sm font-medium text-[#181322]">
-                        {s.muLearnTasks[0]?.title ?? "µLearn Task"}
-                      </span>
-                    </div>
-                    {open ? (
-                      <ChevronUp className="h-4 w-4 text-[#625B70]" aria-hidden="true" />
-                    ) : (
-                      <ChevronDown className="h-4 w-4 text-[#625B70]" aria-hidden="true" />
-                    )}
-                  </button>
-                  {open && (
-                    <div className="space-y-3 border-t border-[#E7E0F0] bg-[#F9F7FD] p-4 text-sm text-[#625B70]">
-                      <p className="whitespace-pre-wrap text-[#181322]">{s.activityDescription}</p>
-                      <div>
-                        <p className="text-xs font-semibold text-[#181322]">µLearn Tasks</p>
-                        <ul className="mt-1 list-disc pl-5 text-xs">
-                          {s.muLearnTasks.map((t) => (
-                            <li key={t.id}>{t.title}</li>
-                          ))}
-                        </ul>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-3 text-xs">
-                        <a
-                          href={s.linkedinPostUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[#6D28D9] hover:underline"
-                        >
-                          LinkedIn Post <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                        </a>
-                        <span>Hashtags: {s.declaredHashtags.join(" ")}</span>
-                      </div>
-                      {s.reviewerRemarks && (
-                        <p className="rounded-md border border-[#E7E0F0] bg-white p-2.5 text-xs">
-                          <strong className="text-[#181322]">Reviewer feedback:</strong>{" "}
-                          {s.reviewerRemarks}
-                        </p>
+            <MonthlyConsistencyGrid
+              days={consistency.days}
+              selectedDayNumber={highlightDayNumber}
+              onSelectDay={(day) => setModalDay(day)}
+              compact
+            />
+          )}
+        </div>
+
+        <div className="space-y-4 lg:col-span-5">
+          {/* Personal Goal Summary Card */}
+          <div className="rounded-[14px] border border-[#E7E0F0] bg-white p-5 sm:p-6">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-heading text-[15px] leading-[20px] font-bold text-[#110D1B]">
+                Personal goal
+              </h2>
+              {goal && <VerificationStatusBadge status={goal.verificationStatus} />}
+            </div>
+
+            <p className="mt-2.5 font-heading text-[18px] leading-[24px] font-bold text-[#110D1B]">
+              {goal?.title ?? "No goal submitted"}
+            </p>
+            {goal?.description && (
+              <p className="mt-1 text-[13px] leading-[19px] text-[#625B70]">{goal.description}</p>
+            )}
+
+            <div className="mt-4 space-y-1.5">
+              <div className="flex items-center justify-between text-[12px]">
+                <span className="text-[#4A4358]">Verified completion progress</span>
+                <span className="font-semibold text-[#110D1B] tabular-nums">
+                  {consistency.verifiedCompletionPercent}%
+                </span>
+              </div>
+              <Progress
+                value={consistency.verifiedCompletionPercent}
+                className="h-1.5 bg-[#EFEAF8]"
+              />
+              <p className="pt-0.5 text-[12px] text-[#625B70] tabular-nums">
+                {consistency.verifiedDays} of {consistency.totalDays || 30} days verified
+              </p>
+            </div>
+
+            <div className="mt-3.5">
+              <Link
+                to="/student/goal"
+                className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#6D28D9] transition-colors hover:text-[#5B21B6] hover:underline"
+              >
+                <span>View personal goal</span>
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+
+          {/* Activity Timeline Card */}
+          <div className="rounded-[14px] border border-[#E7E0F0] bg-white p-5 sm:p-6">
+            <h2 className="font-heading text-[15px] leading-[20px] font-bold text-[#110D1B]">
+              Activity timeline
+            </h2>
+
+            {submissions.length === 0 ? (
+              <div className="mt-2.5 space-y-1.5">
+                <p className="text-[13.5px] font-medium text-[#181322]">
+                  No daily activities logged yet.
+                </p>
+                <p className="text-[12.5px] leading-[18px] text-[#625B70]">
+                  Your activity history is retained even if your streak breaks.
+                </p>
+              </div>
+            ) : (
+              <div className="mt-3 space-y-2.5">
+                {submissions.map((s) => {
+                  const open = expandedId === s.id;
+                  return (
+                    <div key={s.id} className="rounded-xl border border-[#E7E0F0] bg-white">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedId(open ? null : s.id)}
+                        className="flex w-full cursor-pointer items-center justify-between gap-2.5 p-3.5 text-left"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant="purple">Day {s.dayNumber}</Badge>
+                          <VerificationStatusBadge status={s.status} />
+                          <span className="text-[13px] font-medium text-[#181322]">
+                            {s.muLearnTasks[0]?.title ?? "µLearn Task"}
+                          </span>
+                        </div>
+                        {open ? (
+                          <ChevronUp className="h-4 w-4 shrink-0 text-[#625B70]" aria-hidden="true" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4 shrink-0 text-[#625B70]" aria-hidden="true" />
+                        )}
+                      </button>
+                      {open && (
+                        <div className="space-y-2.5 border-t border-[#E7E0F0] bg-[#F9F7FD] p-3.5 text-[12.5px] text-[#625B70]">
+                          <p className="whitespace-pre-wrap text-[#181322]">
+                            {s.activityDescription}
+                          </p>
+                          <div>
+                            <p className="text-[11.5px] font-semibold text-[#181322]">
+                              µLearn Tasks
+                            </p>
+                            <ul className="mt-1 list-disc pl-4 text-[12px]">
+                              {s.muLearnTasks.map((t) => (
+                                <li key={t.id}>{t.title}</li>
+                              ))}
+                            </ul>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-3 text-[12px]">
+                            <a
+                              href={s.linkedinPostUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[#6D28D9] hover:underline"
+                            >
+                              LinkedIn Post <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                            </a>
+                            <span>{s.declaredHashtags.join(" ")}</span>
+                          </div>
+                          {s.reviewerRemarks && (
+                            <p className="rounded-md border border-[#E7E0F0] bg-white p-2.5 text-[12px]">
+                              <strong className="text-[#181322]">Reviewer feedback:</strong>{" "}
+                              {s.reviewerRemarks}
+                            </p>
+                          )}
+                        </div>
                       )}
                     </div>
-                  )}
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Day Detail Dialog when clicking a day inside Profile's 30-day calendar */}
+      <Dialog open={Boolean(modalDay)} onOpenChange={(o) => !o && setModalDay(null)}>
+        <DialogContent>
+          {modalDay && (
+            <>
+              <DialogHeader>
+                <div className="flex items-center justify-between gap-2 pr-6">
+                  <DialogTitle>
+                    Day {modalDay.dayNumber} · {modalDay.activityDate}
+                  </DialogTitle>
+                  <DayStatusBadge status={modalDay.status} />
                 </div>
-              );
-            })
+              </DialogHeader>
+
+              <div className="space-y-4 text-sm">
+                <div className="rounded-lg border border-[#E7E0F0] bg-[#F9F7FD] p-3 text-xs text-[#625B70]">
+                  <p>
+                    <strong className="text-[#181322]">Submission opens:</strong>{" "}
+                    {formatIstDateTime(modalDay.submissionOpenAt)}
+                  </p>
+                  <p className="mt-1">
+                    <strong className="text-[#181322]">Submission closes:</strong>{" "}
+                    {formatIstDateTime(modalDay.effectiveCloseAt)}
+                  </p>
+                </div>
+
+                {selectedModalSub ? (
+                  <div className="space-y-3">
+                    <div>
+                      <h4 className="font-semibold text-[#181322]">Personal goal activity</h4>
+                      <p className="mt-1 whitespace-pre-wrap text-[#625B70]">
+                        {selectedModalSub.activityDescription}
+                      </p>
+                    </div>
+                    <div>
+                      <h4 className="font-semibold text-[#181322]">µLearn tasks</h4>
+                      <ul className="mt-1 list-disc pl-5 text-[#625B70]">
+                        {selectedModalSub.tasks.map((t) => (
+                          <li key={t.id}>{t.title}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div>
+                      <h4 className="font-semibold text-[#181322]">LinkedIn update</h4>
+                      <a
+                        href={selectedModalSub.linkedinPostUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-1 inline-flex items-center gap-1 break-all text-[#6D28D9] hover:underline"
+                      >
+                        {selectedModalSub.linkedinPostUrl}
+                        <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      </a>
+                    </div>
+                    <div className="pt-2">
+                      <Button asChild size="sm">
+                        <Link to={`/student/submissions/${selectedModalSub.id}`}>
+                          View full submission details
+                        </Link>
+                      </Button>
+                    </div>
+                  </div>
+                ) : modalDay.status === "window_open" ? (
+                  <div className="space-y-3">
+                    <p className="text-[#625B70]">
+                      The submission window for Day {modalDay.dayNumber} is currently open.
+                    </p>
+                    <Button asChild>
+                      <Link to="/student/submit">Submit Day {modalDay.dayNumber} Activity</Link>
+                    </Button>
+                  </div>
+                ) : modalDay.status === "missed" ? (
+                  <p className="text-[#B91C1C]">
+                    No submission was received before the window closed. Under strict 30-day
+                    consistency rules, this day is recorded as missed.
+                  </p>
+                ) : (
+                  <p className="text-[#625B70]">
+                    This challenge day is not yet open for submission.
+                  </p>
+                )}
+              </div>
+            </>
           )}
-        </CardContent>
-      </Card>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

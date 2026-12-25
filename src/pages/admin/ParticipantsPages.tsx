@@ -223,7 +223,7 @@ export function AdminParticipantsPage() {
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2.5">
                         <Avatar className="h-8 w-8">
-                          {p.avatarUrl ? <AvatarImage src={p.avatarUrl} alt="" /> : null}
+                          {p.avatarUrl ? <AvatarImage src={p.avatarUrl} alt="" loading="lazy" /> : null}
                           <AvatarFallback className="text-xs">
                             {getInitials(p.fullName)}
                           </AvatarFallback>

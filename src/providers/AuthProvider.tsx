@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { onAuthStateChanged, type User as FirebaseUser } from "firebase/auth";
-import { collection, getCountFromServer, query, where } from "firebase/firestore";
+import { collection, doc, getCountFromServer, onSnapshot, query, where } from "firebase/firestore";
 import { useQueryClient } from "@tanstack/react-query";
 import { getFirebaseAuth } from "@/lib/firebase/auth";
 import { getFirestoreDb } from "@/lib/firebase/firestore";
@@ -99,6 +99,8 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
     }
 
     let unsubscribeUserDoc: (() => void) | null = null;
+    let unsubscribeProfileDoc: (() => void) | null = null;
+    let unsubscribeUnread: (() => void) | null = null;
 
     // Handle redirect sign-in result cleanly on mount
     void checkGoogleRedirectResult(auth).catch((err) => {
@@ -109,6 +111,14 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
       if (unsubscribeUserDoc) {
         unsubscribeUserDoc();
         unsubscribeUserDoc = null;
+      }
+      if (unsubscribeProfileDoc) {
+        unsubscribeProfileDoc();
+        unsubscribeProfileDoc = null;
+      }
+      if (unsubscribeUnread) {
+        unsubscribeUnread();
+        unsubscribeUnread = null;
       }
 
       if (!fbUser) {
@@ -157,6 +167,33 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
             setAuthError(err.message);
           }
         );
+
+        let initProfileSnap = false;
+        unsubscribeProfileDoc = onSnapshot(
+          doc(db, "studentProfiles", fbUser.uid),
+          () => {
+            if (!initProfileSnap) {
+              initProfileSnap = true;
+              return;
+            }
+            void fetchStudentProfile(db, fbUser.uid).then((prof) => {
+              if (prof) setStudentProfile(prof);
+            });
+          },
+          () => {},
+        );
+
+        let initUnreadSnap = false;
+        unsubscribeUnread = onSnapshot(
+          query(collection(db, "notifications", fbUser.uid, "items"), where("isRead", "==", false)),
+          (snap) => {
+            if (!initUnreadSnap) {
+              initUnreadSnap = true;
+            }
+            setUnreadNotificationCount(snap.size);
+          },
+          () => {},
+        );
       } catch (err) {
         setAuthError(err instanceof Error ? err.message : "Failed to load user profile.");
         setAppUser(null);
@@ -168,6 +205,8 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
     return () => {
       unsubscribeAuth();
       if (unsubscribeUserDoc) unsubscribeUserDoc();
+      if (unsubscribeProfileDoc) unsubscribeProfileDoc();
+      if (unsubscribeUnread) unsubscribeUnread();
     };
   }, [loadSupplementalState, queryClient]);
 

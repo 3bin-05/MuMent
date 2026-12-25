@@ -1,18 +1,14 @@
 import { Link } from "react-router-dom";
+import { OptimizedPicture } from "@/components/shared/OptimizedPicture";
 import { ScrollReveal } from "./HomeMotionPrimitives";
 import { InteractivePinwheel } from "./InteractivePinwheel";
+import ibsLogoAvif from "@/assets/optimized/ibs-logo-360.avif";
+import ibsLogoWebp from "@/assets/optimized/ibs-logo-360.webp";
 
 interface HomeRegistrationFooterProps {
   ctaPath: string;
   isAuthenticated: boolean;
 }
-
-const FOOTER_ITEMS = [
-  { label: "µLearn SBC", to: "/about" },
-  { label: "AUDERE ’26", to: "/rules" },
-  { label: "Student Challenge", to: "/how-it-works" },
-  { label: "Community Growth", to: "/faq" },
-] as const;
 
 export function HomeRegistrationFooter({
   ctaPath,
@@ -57,16 +53,51 @@ export function HomeRegistrationFooter({
         <p className="mb-4 text-center text-[12.5px] leading-[16px] font-medium text-[#625B70]">
           Powered by
         </p>
-        <div className="grid grid-cols-2 gap-y-2 text-center md:grid-cols-4 md:gap-y-0 md:divide-x md:divide-[#ECE8F2]">
-          {FOOTER_ITEMS.map((item) => (
-            <Link
-              key={item.label}
-              to={item.to}
-              className="py-2 text-[14px] leading-[18px] font-semibold tracking-[0.005em] text-[#110D1B] transition-colors hover:text-[#6D28D9] md:text-[15px]"
-            >
-              {item.label}
-            </Link>
-          ))}
+        <div className="grid grid-cols-2 items-center gap-y-2 text-center md:grid-cols-4 md:gap-y-0 md:divide-x md:divide-[#ECE8F2]">
+          <a
+            href="https://mulearn-sbc.vercel.app"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center justify-center py-2 text-[14px] leading-[18px] font-semibold tracking-[0.005em] text-[#110D1B] transition-colors hover:text-[#6D28D9] md:text-[15px]"
+          >
+            µLearn SBC
+          </a>
+
+          <Link
+            to="/rules"
+            className="flex items-center justify-center py-2 text-[14px] leading-[18px] font-semibold tracking-[0.005em] text-[#110D1B] transition-colors hover:text-[#6D28D9] md:text-[15px]"
+          >
+            AUDERE ’26
+          </Link>
+
+          <a
+            href="https://www.ibsplc.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="IBS Software"
+            className="flex items-center justify-center py-2 transition-opacity hover:opacity-80"
+          >
+            <OptimizedPicture
+              src={ibsLogoWebp}
+              avifSrcSet={ibsLogoAvif}
+              width={360}
+              height={50}
+              loading="lazy"
+              decoding="async"
+              alt="IBS Software"
+              draggable={false}
+              className="h-[22px] w-auto object-contain select-none md:h-[24px]"
+            />
+          </a>
+
+          <a
+            href="https://www.mulearn.org"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center justify-center py-2 text-[14px] leading-[18px] font-semibold tracking-[0.005em] text-[#110D1B] transition-colors hover:text-[#6D28D9] md:text-[15px]"
+          >
+            µLearn Foundation
+          </a>
         </div>
         </footer>
       </ScrollReveal>

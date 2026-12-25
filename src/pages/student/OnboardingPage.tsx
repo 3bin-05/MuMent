@@ -88,7 +88,7 @@ const STEP_COPY: Record<number, StepCopyEntry> = {
 };
 
 const FIELD_INPUT_CLASS =
-  "h-11 rounded-[10px] border-[#D3C6E6] bg-white px-3.5 text-[14px] text-[#181322] placeholder:text-[#898394] transition-all duration-150 focus-visible:border-[#6D28D9] focus-visible:ring-3 focus-visible:ring-[#6D28D9]/15 focus-visible:ring-offset-0";
+  "h-10 rounded-[10px] border-[#D3C6E6] bg-white px-3.5 text-[14px] text-[#181322] placeholder:text-[#898394] transition-all duration-150 focus-visible:border-[#6D28D9] focus-visible:ring-3 focus-visible:ring-[#6D28D9]/15 focus-visible:ring-offset-0 xl:h-11";
 
 const REG_DRAFT_STORAGE_KEY = "ument_registration_draft_v1";
 
@@ -689,7 +689,7 @@ function RegistrationSteps() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="mt-6 flex flex-1 flex-col">
+      <form onSubmit={handleSubmit} className="mt-3.5 flex flex-1 flex-col justify-between xl:mt-5">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={`step-fields-${step}`}
@@ -697,11 +697,11 @@ function RegistrationSteps() {
             animate={{ opacity: 1, x: 0 }}
             exit={prefersReducedMotion ? undefined : { opacity: 0, x: -14 }}
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-            className="space-y-4 sm:space-y-5"
+            className="space-y-2.5 xl:space-y-3.5"
           >
             {step === 1 && (
               <>
-                <div className="space-y-1.5">
+                <div className="space-y-1">
                   <Label
                     htmlFor="onb-email"
                     className="text-[13px] font-semibold text-[#181322]"
@@ -715,7 +715,7 @@ function RegistrationSteps() {
                         value={user?.email ?? ""}
                         disabled
                         readOnly
-                        className="h-11 rounded-[10px] border-[#E7E0F0] bg-[#F4F3F7] pr-10 text-[14px] text-[#4A4358] disabled:opacity-100"
+                        className="h-10 rounded-[10px] border-[#E7E0F0] bg-[#F4F3F7] pr-10 text-[14px] text-[#4A4358] disabled:opacity-100 xl:h-11"
                       />
                       <Lock
                         aria-hidden="true"
@@ -756,7 +756,7 @@ function RegistrationSteps() {
                   )}
                 </div>
 
-                <div className="space-y-1.5">
+                <div className="space-y-1">
                   <Label
                     htmlFor="onb-name"
                     className="text-[13px] font-semibold text-[#181322]"
@@ -779,7 +779,7 @@ function RegistrationSteps() {
                   )}
                 </div>
 
-                <div className="space-y-1.5">
+                <div className="space-y-1">
                   <Label htmlFor="onb-department" className="text-[13px] font-semibold text-[#181322]">
                     Department
                   </Label>
@@ -793,7 +793,7 @@ function RegistrationSteps() {
                     <SelectTrigger
                       id="onb-department"
                       aria-label="Department"
-                      className="h-11 w-full rounded-[10px] border-[#D3C6E6] bg-white px-3.5 text-[14px] text-[#181322] focus:border-[#6D28D9] focus:ring-3 focus:ring-[#6D28D9]/15 focus:ring-offset-0"
+                      className="h-10 w-full rounded-[10px] border-[#D3C6E6] bg-white px-3.5 text-[14px] text-[#181322] focus:border-[#6D28D9] focus:ring-3 focus:ring-[#6D28D9]/15 focus:ring-offset-0 xl:h-11"
                     >
                       <SelectValue placeholder="Select department" />
                     </SelectTrigger>
@@ -810,8 +810,8 @@ function RegistrationSteps() {
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="space-y-1.5">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
                     <Label htmlFor="onb-semester" className="text-[13px] font-semibold text-[#181322]">
                       Class / Semester
                     </Label>
@@ -825,7 +825,7 @@ function RegistrationSteps() {
                       <SelectTrigger
                         id="onb-semester"
                         aria-label="Class / Semester"
-                        className="h-11 w-full rounded-[10px] border-[#D3C6E6] bg-white px-3.5 text-[14px] text-[#181322] focus:border-[#6D28D9] focus:ring-3 focus:ring-[#6D28D9]/15 focus:ring-offset-0"
+                        className="h-10 w-full rounded-[10px] border-[#D3C6E6] bg-white px-3.5 text-[14px] text-[#181322] focus:border-[#6D28D9] focus:ring-3 focus:ring-[#6D28D9]/15 focus:ring-offset-0 xl:h-11"
                       >
                         <SelectValue placeholder="Select semester" />
                       </SelectTrigger>
@@ -842,7 +842,7 @@ function RegistrationSteps() {
                     )}
                   </div>
 
-                  <div className="space-y-1.5">
+                  <div className="space-y-1">
                     <Label htmlFor="onb-division" className="text-[13px] font-semibold text-[#181322]">
                       Division
                     </Label>
@@ -856,7 +856,7 @@ function RegistrationSteps() {
                       <SelectTrigger
                         id="onb-division"
                         aria-label="Division"
-                        className="h-11 w-full rounded-[10px] border-[#D3C6E6] bg-white px-3.5 text-[14px] text-[#181322] focus:border-[#6D28D9] focus:ring-3 focus:ring-[#6D28D9]/15 focus:ring-offset-0"
+                        className="h-10 w-full rounded-[10px] border-[#D3C6E6] bg-white px-3.5 text-[14px] text-[#181322] focus:border-[#6D28D9] focus:ring-3 focus:ring-[#6D28D9]/15 focus:ring-offset-0 xl:h-11"
                       >
                         <SelectValue placeholder="Select division" />
                       </SelectTrigger>
@@ -874,7 +874,7 @@ function RegistrationSteps() {
                   </div>
                 </div>
 
-                <div className="space-y-1.5">
+                <div className="space-y-1">
                   <Label
                     htmlFor="onb-year"
                     className="text-[13px] font-semibold text-[#181322]"
@@ -887,7 +887,7 @@ function RegistrationSteps() {
                     readOnly
                     aria-readonly="true"
                     placeholder="Auto-selected from Class / Semester"
-                    className="h-11 cursor-default rounded-[10px] border-[#E7E0F0] bg-[#F9F7FD] px-3.5 text-[14px] text-[#4A4358] placeholder:text-[#898394] focus-visible:border-[#D3C6E6] focus-visible:ring-0 focus-visible:ring-offset-0"
+                    className="h-10 cursor-default rounded-[10px] border-[#E7E0F0] bg-[#F9F7FD] px-3.5 text-[14px] text-[#4A4358] placeholder:text-[#898394] focus-visible:border-[#D3C6E6] focus-visible:ring-0 focus-visible:ring-offset-0 xl:h-11"
                   />
                 </div>
               </>
@@ -1030,8 +1030,8 @@ function RegistrationSteps() {
             )}
 
             {step === 3 && (
-              <div className="flex flex-col items-center justify-center rounded-[16px] border border-[#E7E0F0] bg-[#F7F5FC] px-6 py-8 sm:py-10">
-                <Avatar className="h-24 w-24 border-2 border-white shadow-[0_12px_24px_-10px_rgba(109,40,217,0.28)]">
+              <div className="flex flex-col items-center justify-center rounded-[16px] border border-[#E7E0F0] bg-[#F7F5FC] px-6 py-6 xl:py-9">
+                <Avatar className="h-20 w-20 border-2 border-white shadow-[0_12px_24px_-10px_rgba(109,40,217,0.28)] xl:h-24 xl:w-24">
                   {avatarPreview ? (
                     <AvatarImage src={avatarPreview} alt={fullName || "Preview"} />
                   ) : null}
@@ -1040,11 +1040,11 @@ function RegistrationSteps() {
                   </AvatarFallback>
                 </Avatar>
 
-                <p className="mt-4 text-[13px] leading-[18px] font-medium text-[#4A4358]">
+                <p className="mt-3.5 text-[13px] leading-[18px] font-medium text-[#4A4358] xl:mt-4">
                   Current profile photo
                 </p>
 
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+                <div className="mt-3.5 flex flex-wrap items-center justify-center gap-3 xl:mt-4">
                   <label className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-[#D3C6E6] bg-white px-5 py-2.5 text-[14px] font-semibold text-[#181322] shadow-xs transition-all duration-150 hover:border-[#8B5CF6] hover:bg-[#FAF7FE] active:scale-[0.985]">
                     <Upload className="h-4 w-4 text-[#6D28D9]" aria-hidden="true" />
                     <span>
@@ -1078,15 +1078,15 @@ function RegistrationSteps() {
                   )}
                 </div>
 
-                <p className="mt-4 text-center text-[12px] leading-[18px] text-[#625B70]">
+                <p className="mt-3.5 text-center text-[12px] leading-[18px] text-[#625B70] xl:mt-4">
                   Optional. Images are automatically optimized to WebP (max 500 KB).
                 </p>
               </div>
             )}
 
             {step === 4 && (
-              <div className="space-y-4">
-                <ul className="space-y-2.5 rounded-[16px] border border-[#E7E0F0] bg-[#F6F2FC] p-5 text-[13.5px] leading-[20px] text-[#181322] sm:p-6">
+              <div className="space-y-3 xl:space-y-4">
+                <ul className="space-y-1.5 rounded-[16px] border border-[#E7E0F0] bg-[#F6F2FC] p-4 text-[13px] leading-[18px] text-[#181322] xl:space-y-2.5 xl:p-5 xl:text-[13.5px] xl:leading-[20px]">
                   {OFFICIAL_PROGRAMME_RULES.map((rule, idx) => (
                     <motion.li
                       key={rule}
@@ -1105,7 +1105,7 @@ function RegistrationSteps() {
                 </ul>
 
                 <label
-                  className={`flex cursor-pointer items-start gap-3 rounded-[12px] border px-4 py-3.5 text-[13.5px] leading-[20px] transition-colors ${rulesAcknowledged
+                  className={`flex cursor-pointer items-start gap-3 rounded-[12px] border px-4 py-2.5 text-[13px] leading-[18px] transition-colors xl:py-3 xl:text-[13.5px] xl:leading-[20px] ${rulesAcknowledged
                       ? "border-[#8B5CF6] bg-[#FAF7FE]"
                       : "border-[#E7E0F0] bg-white hover:border-[#D3C6E6]"
                     }`}
@@ -1129,7 +1129,7 @@ function RegistrationSteps() {
         </AnimatePresence>
 
         {/* Step Action Footer */}
-        <div className="mt-7 flex items-center justify-between border-t border-[#E7E0F0] pt-5 sm:mt-8 sm:pt-6">
+        <div className="mt-4 flex items-center justify-between border-t border-[#E7E0F0] pt-4 xl:mt-6 xl:pt-5">
           <button
             type="button"
             onClick={() => {
@@ -1138,7 +1138,7 @@ function RegistrationSteps() {
               setStep((s) => Math.max(1, s - 1));
             }}
             disabled={step === 1 || submitting || pendingSubmitAfterAuth || checkingStep}
-            className="inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border border-[#E7E0F0] bg-white px-5 text-[14px] font-medium text-[#181322] transition-all duration-150 hover:border-[#D3C6E6] hover:bg-[#FAF7FE] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9] disabled:cursor-not-allowed disabled:border-[#EFEBF5] disabled:bg-[#F7F6FA] disabled:text-[#A49EB0]"
+            className="inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border border-[#E7E0F0] bg-white px-5 text-[14px] font-medium text-[#181322] transition-all duration-150 hover:border-[#D3C6E6] hover:bg-[#FAF7FE] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9] disabled:cursor-not-allowed disabled:border-[#EFEBF5] disabled:bg-[#F7F6FA] disabled:text-[#A49EB0] xl:h-11"
           >
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             <span>Back</span>
@@ -1149,7 +1149,7 @@ function RegistrationSteps() {
               type="button"
               disabled={checkingStep || uploadingAvatar}
               onClick={() => void handleNextStep()}
-              className="group inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-[#0B0B0D] px-6 text-[14px] font-semibold text-white transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#1F1A2C] hover:shadow-[0_10px_22px_-10px_rgba(11,11,13,0.45)] active:translate-y-0 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9] focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60"
+              className="group inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-[#0B0B0D] px-6 text-[14px] font-semibold text-white transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#1F1A2C] hover:shadow-[0_10px_22px_-10px_rgba(11,11,13,0.45)] active:translate-y-0 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9] focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60 xl:h-11"
             >
               <span>{checkingStep ? "Checking..." : "Continue"}</span>
               <span
@@ -1163,7 +1163,7 @@ function RegistrationSteps() {
             <button
               type="submit"
               disabled={!canCompleteRegistration}
-              className="group inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-[#0B0B0D] px-6 text-[14px] font-semibold text-white transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#1F1A2C] hover:shadow-[0_10px_22px_-10px_rgba(11,11,13,0.45)] active:translate-y-0 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:translate-y-0 disabled:bg-[#C1BEC8] disabled:text-white disabled:shadow-none"
+              className="group inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-[#0B0B0D] px-6 text-[14px] font-semibold text-white transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#1F1A2C] hover:shadow-[0_10px_22px_-10px_rgba(11,11,13,0.45)] active:translate-y-0 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:translate-y-0 disabled:bg-[#C1BEC8] disabled:text-white disabled:shadow-none xl:h-11"
             >
               <span>
                 {pendingSubmitAfterAuth
@@ -1204,9 +1204,9 @@ function RegistrationLayout({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="relative flex min-h-screen flex-col overflow-x-clip bg-white text-[#181322] antialiased">
+      <div className="relative flex min-h-screen flex-col overflow-x-clip bg-white text-[#181322] antialiased lg:h-dvh lg:overflow-hidden">
         {/* Top Bar: Left Brand + Right Dynamic Step Indicator */}
-        <header className="relative z-20 flex h-16 shrink-0 items-center justify-between px-5 sm:h-[76px] sm:px-10 lg:px-[64px]">
+        <header className="relative z-20 flex h-14 shrink-0 items-center justify-between px-5 sm:h-16 sm:px-10 lg:h-[64px] lg:px-[64px]">
           <Link
             to="/"
             aria-label="µMENT"
@@ -1224,15 +1224,15 @@ function RegistrationLayout({
           </p>
         </header>
 
-        {/* Two-Column Registration Shell (~37% Left Intro + 3D Stage / ~63% Right Form Card) */}
-        <main className="relative z-10 grid flex-1 grid-cols-1 lg:grid-cols-[37fr_63fr]">
-          {/* Left Section: Intro Copy + Bottom-Left 3D Staircase & Step Illustration */}
+        {/* Two-Column Single-Viewport Registration Shell (~38% Left Intro + Full-Bleed Image / ~62% Right Form Card) */}
+        <main className="relative z-10 grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[38fr_62fr]">
+          {/* Left Section: Full-height illustration backdrop with upper-left intro copy */}
           <section
             aria-label={`Registration step ${step} introduction`}
-            className="order-2 flex flex-col justify-between lg:order-1"
+            className="order-2 flex min-h-0 flex-col justify-between lg:relative lg:order-1 lg:h-full lg:overflow-hidden"
           >
-            {/* Desktop intro copy (on mobile rendered compactly above form card) */}
-            <div className="hidden px-6 pt-4 lg:block lg:pt-12 lg:pr-6 lg:pl-[68px]">
+            {/* Desktop intro copy floating over the crisp white top portion of the illustration */}
+            <div className="relative z-10 hidden px-6 pt-3 lg:block lg:pt-6 lg:pr-8 lg:pl-[64px] xl:pt-10">
               <p className="text-[13px] leading-[18px] font-bold tracking-[-0.005em] text-[#181322]">
                 AUDERE ’26 • µLearn SBC
               </p>
@@ -1245,7 +1245,7 @@ function RegistrationLayout({
                   exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
                   transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                 >
-                  <h2 className="font-heading mt-3.5 text-[34px] leading-[40px] font-bold tracking-[-0.03em] text-[#110D1B] xl:text-[42px] xl:leading-[46px]">
+                  <h2 className="font-heading mt-2.5 text-[32px] leading-[36px] font-bold tracking-[-0.03em] text-[#110D1B] xl:mt-3.5 xl:text-[40px] xl:leading-[44px]">
                     {copy.introTitle[0]}
                     {copy.introTitle[1] && (
                       <>
@@ -1254,28 +1254,26 @@ function RegistrationLayout({
                       </>
                     )}
                   </h2>
-                  <p className="mt-3.5 max-w-[320px] text-[15px] leading-[22px] text-[#4A4358]">
+                  <p className="mt-2.5 max-w-[300px] text-[14.5px] leading-[21px] text-[#4A4358] xl:mt-3.5 xl:text-[15px] xl:leading-[22px]">
                     {copy.introDesc}
                   </p>
                 </motion.div>
               </AnimatePresence>
             </div>
 
-            {/* Staircase + Step-Specific Glossy 3D Illustration anchored bottom-left */}
-            <div className="mx-auto mt-2 w-full max-w-[340px] px-4 pb-6 sm:max-w-[400px] lg:mx-0 lg:mt-auto lg:max-w-[580px] lg:px-0 lg:pb-0">
-              <div className="overflow-visible">
-                <OnboardingIllustrationStage step={step} rulesAcknowledged={rulesAcknowledged} />
-              </div>
+            {/* Full-bleed bottom-anchored portrait artwork (single DOM instance across breakpoints) */}
+            <div className="mx-auto aspect-[2/2.6] w-full max-w-[320px] px-4 pb-6 lg:absolute lg:inset-0 lg:z-0 lg:aspect-auto lg:h-full lg:max-w-none lg:px-0 lg:pb-0">
+              <OnboardingIllustrationStage step={step} rulesAcknowledged={rulesAcknowledged} />
             </div>
           </section>
 
-          {/* Right Section: Form Card Container */}
+          {/* Right Section: Borderless open form fitted cleanly within viewport, thin purple scroll if needed */}
           <section
             aria-label="Onboarding registration form"
-            className="order-1 flex flex-col justify-center px-4 pt-1 pb-6 sm:px-8 lg:order-2 lg:pt-2 lg:pr-10 lg:pb-9 lg:pl-2 xl:pr-12"
+            className="order-1 flex min-h-0 flex-col scroll-smooth ument-thin-scroll px-5 pt-2 pb-6 sm:px-8 lg:order-2 lg:h-full lg:overflow-y-auto lg:px-10 lg:py-4 xl:px-14 xl:py-6"
           >
-            {/* Compact Mobile / Tablet Intro above the Form Card */}
-            <div className="mx-auto mb-4 w-full max-w-[680px] px-1 lg:hidden">
+            {/* Compact Mobile / Tablet Intro above the Form */}
+            <div className="mx-auto mb-4 w-full max-w-[680px] lg:hidden">
               <p className="text-[12px] leading-[16px] font-bold tracking-[-0.005em] text-[#181322]">
                 AUDERE ’26 • µLearn SBC
               </p>
@@ -1292,7 +1290,7 @@ function RegistrationLayout({
               </motion.div>
             </div>
 
-            <div className="mx-auto flex w-full max-w-[680px] flex-col rounded-[24px] border border-[#E7E0F0] bg-white px-5 py-6 shadow-[0_18px_50px_-20px_rgba(24,19,34,0.09)] sm:px-9 sm:py-8 lg:max-w-none lg:px-11 lg:py-9">
+            <div className="mx-auto flex w-full max-w-[680px] flex-1 flex-col lg:my-auto lg:max-w-[700px] lg:flex-none">
               {/* 4-Step Horizontal Progress Indicator */}
               <OnboardingProgressBar
                 currentStep={step}
@@ -1300,18 +1298,18 @@ function RegistrationLayout({
                 disabled={disabled}
               />
 
-              {/* Form Card Header */}
+              {/* Form Header */}
               <motion.div
                 key={`card-header-${step}`}
                 initial={false}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                className="mt-6 sm:mt-7"
+                className="mt-3.5 xl:mt-5"
               >
-                <h1 className="font-heading text-[24px] leading-[30px] font-bold tracking-[-0.025em] text-[#110D1B] sm:text-[28px] sm:leading-[34px]">
+                <h1 className="font-heading text-[22px] leading-[28px] font-bold tracking-[-0.025em] text-[#110D1B] sm:text-[26px] sm:leading-[32px] xl:text-[28px] xl:leading-[34px]">
                   {copy.cardTitle}
                 </h1>
-                <p className="mt-1.5 text-[14px] leading-[21px] text-[#4A4358]">
+                <p className="mt-1 text-[13.5px] leading-[20px] text-[#4A4358] xl:mt-1.5 xl:text-[14px] xl:leading-[21px]">
                   {copy.cardDesc}
                 </p>
               </motion.div>

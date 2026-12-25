@@ -12,7 +12,7 @@
 ## Security & Role Model
 - Strictly two application roles exist: `user` and `admin`.
 - Every newly registered account always receives `role: "user"`, enforced in both `AuthProvider` atomic provisioning and `firestore.rules`.
-- Administrator promotion and revocation happen **exclusively** through manual Firebase Console database updates (see [docs/ADMIN_PROVISIONING.md](docs/ADMIN_PROVISIONING.md)).
+- Administrator promotion and revocation happen **exclusively** through manual Firebase Console database updates (`users/{uid}.role`).
 
 ## Quick Start
 ```bash
@@ -23,5 +23,3 @@ cp .env.example .dev.vars
 npm run dev          # Frontend Vite server (:5173)
 npm run dev:worker   # Local Cloudflare Worker (:8787) for /api/media/* & /api/health
 ```
-
-See `docs/` for Firebase architecture, Firestore schema, Security Rules, Cloudinary setup, manual admin provisioning, deployment, and readiness documentation.

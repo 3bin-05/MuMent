@@ -41,23 +41,39 @@ describe("Public website resilience", () => {
     );
     expect(screen.getByRole("link", { name: /Start Your Journey/i })).toHaveAttribute(
       "href",
-      "/register"
+      "/login"
     );
     expect(screen.getByRole("link", { name: /Register Now/i })).toHaveAttribute(
       "href",
       "/register"
     );
     expect(screen.getByRole("link", { name: /^FAQ$/i })).toHaveAttribute("href", "/faq");
-    expect(screen.getByRole("link", { name: /µLearn SBC/i })).toHaveAttribute("href", "/about");
-    expect(screen.getByRole("link", { name: /AUDERE ’26/i })).toHaveAttribute("href", "/rules");
-    expect(screen.getByRole("link", { name: /Student Challenge/i })).toHaveAttribute(
+    expect(
+      screen.getByRole("heading", { name: /Beyond the 30 Days/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: /An opportunity to visit IBS Software/i })
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Explore IBS Software/i })).toHaveAttribute(
       "href",
-      "/how-it-works"
+      "https://www.ibsplc.com"
     );
-    expect(screen.getByRole("link", { name: /Community Growth/i })).toHaveAttribute("href", "/faq");
+    expect(screen.getByRole("link", { name: /µLearn SBC/i })).toHaveAttribute(
+      "href",
+      "https://mulearn-sbc.vercel.app"
+    );
+    expect(screen.getByRole("link", { name: /AUDERE ’26/i })).toHaveAttribute("href", "/rules");
+    expect(screen.getByRole("link", { name: /^IBS Software$/i })).toHaveAttribute(
+      "href",
+      "https://www.ibsplc.com"
+    );
+    expect(screen.getByRole("link", { name: /µLearn Foundation/i })).toHaveAttribute(
+      "href",
+      "https://www.mulearn.org"
+    );
 
     const images = screen.getAllByRole("img");
-    expect(images).toHaveLength(5);
+    expect(images).toHaveLength(8);
     for (const img of images) {
       expect(img.getAttribute("src")).toBeTruthy();
     }

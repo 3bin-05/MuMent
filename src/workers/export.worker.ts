@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import { sanitizeSpreadsheetCell } from "@shared/validation/sanitize";
+import { toTransferableArrayBuffer } from "./exportBuffer";
 
 export interface ExportWorkerRequest {
   sheetName: string;
@@ -39,8 +40,9 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
       sheet.addRow(sanitized);
     }
 
-    const buffer = await workbook.xlsx.writeBuffer();
-    self.postMessage({ ok: true, buffer }, { transfer: [buffer as ArrayBuffer] });
+    const rawBuffer = await workbook.xlsx.writeBuffer();
+    const arrayBuffer = toTransferableArrayBuffer(rawBuffer);
+    self.postMessage({ ok: true, buffer: arrayBuffer }, { transfer: [arrayBuffer] });
   } catch (err) {
     self.postMessage({
       ok: false,

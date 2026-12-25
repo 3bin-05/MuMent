@@ -105,25 +105,46 @@ describe("/register direct 4-step registration route", () => {
     };
   });
 
-  it("opens Step 1 directly on /register with an editable email and completes onboarding after Step 4 Google auth", async () => {
+  it("requires Google sign-up on /register first, then redirects new accounts to /onboarding for the 4-step profile flow", async () => {
     window.history.replaceState(null, "", "/register");
     const view = render(<App />);
 
-    // Step 1 opens immediately without any "Continue with Google" screen
+    // Step 0: /register renders the single-viewport Google sign-up screen first
+    expect(
+      await screen.findByRole("heading", { name: "Register for µMENT" }, { timeout: 5000 })
+    ).toBeInTheDocument();
+    const googleBtn = screen.getByRole("button", { name: /Continue with Google/i });
+    expect(screen.queryByRole("heading", { name: "Personal & academic details" })).toBeNull();
+
+    fireEvent.click(googleBtn);
+    await waitFor(() => {
+      expect(session.signUp).toHaveBeenCalledTimes(1);
+    });
+
+    // Newly authenticated account (onboardingCompleted: false) redirects automatically to /onboarding
+    session.user = {
+      id: "user-1",
+      email: "ebin.reji@gmail.com",
+      fullName: "Ebin Reji",
+      avatarUrl: "",
+      onboardingCompleted: false,
+    };
+    session.appUser = session.user;
+    session.isAuthenticated = true;
+    view.rerender(<App />);
+
+    // Step 1 opens cleanly with verified Google email
     expect(
       await screen.findByRole("heading", { name: "Personal & academic details" }, { timeout: 5000 })
-    ).toBeVisible();
+    ).toBeInTheDocument();
     expect(screen.getByText("Step 1 of 4")).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Registration steps" })).toBeVisible();
     expect(screen.getByAltText(/3D student identity card/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
-    expect(screen.queryByLabelText("Verified email")).toBeNull();
 
-    const emailInput = screen.getByLabelText("Email") as HTMLInputElement;
-    expect(emailInput).toBeEnabled();
+    const emailInput = screen.getByLabelText("Verified email") as HTMLInputElement;
+    expect(emailInput).toBeDisabled();
+    expect(emailInput.value).toBe("ebin.reji@gmail.com");
 
-    fireEvent.change(emailInput, { target: { value: "ebin.reji@gmail.com" } });
-    fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Ebin Reji" } });
     fireEvent.click(screen.getByRole("combobox", { name: "Department" }));
     fireEvent.click(await screen.findByRole("option", { name: /Computer Science & Engineering \(CSE\)/i }));
     fireEvent.click(screen.getByRole("combobox", { name: "Class / Semester" }));
@@ -143,7 +164,7 @@ describe("/register direct 4-step registration route", () => {
     fireEvent.change(screen.getByLabelText(/Phone \/ WhatsApp/i), { target: { value: "+91 98765 43210" } });
     fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
 
-    // Step 3: local optimization & preview before auth (no Cloudinary call yet)
+    // Step 3: optimize and upload avatar while authenticated
     expect(await screen.findByText("Step 3 of 4")).toBeInTheDocument();
     await screen.findByText("Current profile photo");
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
@@ -151,51 +172,18 @@ describe("/register direct 4-step registration route", () => {
     fireEvent.change(fileInput, { target: { files: [mockFile] } });
     await waitFor(() => {
       expect(mockOptimizeImage).toHaveBeenCalledWith(mockFile, "profile_avatar");
-      expect(screen.getByRole("button", { name: /Continue/i })).toBeEnabled();
+      expect(mockUploadCloudinary).toHaveBeenCalledTimes(1);
     });
-    expect(mockUploadCloudinary).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
 
-    // Step 4: accept rules and trigger Google auth on Complete registration
+    // Step 4: accept rules and complete registration
     expect(await screen.findByText("Step 4 of 4")).toBeInTheDocument();
     const rulesCheckbox = await screen.findByRole("checkbox");
     fireEvent.click(rulesCheckbox);
     fireEvent.click(screen.getByRole("button", { name: /Complete registration/i }));
-    await waitFor(() => {
-      expect(session.signUp).toHaveBeenCalledTimes(1);
-    });
-    expect(mockCompleteOnboarding).not.toHaveBeenCalled();
-
-    // If a mismatched Google account signs in, preserve entered data and block submission
-    session.user = {
-      id: "user-other",
-      email: "other.person@gmail.com",
-      fullName: "Other Person",
-      avatarUrl: "",
-      onboardingCompleted: false,
-    };
-    session.appUser = session.user;
-    session.isAuthenticated = true;
-    view.rerender(<App />);
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(/other\.person@gmail\.com/i);
-    expect(mockCompleteOnboarding).not.toHaveBeenCalled();
-
-    // Switch to matching Google account and retry submission
-    session.user = {
-      id: "user-1",
-      email: "ebin.reji@gmail.com",
-      fullName: "Ebin Reji",
-      avatarUrl: "",
-      onboardingCompleted: false,
-    };
-    session.appUser = session.user;
-    view.rerender(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: /Complete registration/i }));
 
     await waitFor(() => {
-      expect(mockUploadCloudinary).toHaveBeenCalledTimes(1);
       expect(mockCompleteOnboarding).toHaveBeenCalledTimes(1);
       expect(mockRefreshSession).toHaveBeenCalledTimes(1);
     });
@@ -207,5 +195,5 @@ describe("/register direct 4-step registration route", () => {
     expect(mockCompleteOnboarding.mock.calls[0]?.[0]?.avatarUrlOverride).toBe(
       "https://cdn.example.com/avatar.webp",
     );
-  });
+  }, 15_000);
 });

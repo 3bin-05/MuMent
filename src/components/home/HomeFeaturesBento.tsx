@@ -1,7 +1,14 @@
+import { OptimizedPicture } from "@/components/shared/OptimizedPicture";
 import { InteractiveFeatureCard, ScrollReveal } from "./HomeMotionPrimitives";
 import { InteractiveDailyCalendar } from "./InteractiveDailyCalendar";
-import pcImg from "@/assets/pc.png";
-import gtImg from "@/assets/gt.png";
+import pcAvif520 from "@/assets/optimized/pc-520.avif";
+import pcAvif1040 from "@/assets/optimized/pc-1040.avif";
+import pcWebp520 from "@/assets/optimized/pc-520.webp";
+import pcWebp1040 from "@/assets/optimized/pc-1040.webp";
+import gtAvif520 from "@/assets/optimized/gt-520.avif";
+import gtAvif1040 from "@/assets/optimized/gt-1040.avif";
+import gtWebp520 from "@/assets/optimized/gt-520.webp";
+import gtWebp1040 from "@/assets/optimized/gt-1040.webp";
 
 function PixelClusterIcon() {
   return (
@@ -67,8 +74,15 @@ export function HomeFeaturesBento() {
             wrapperClassName="flex-1"
             className="min-h-[205px] rounded-[14px] border border-[#EAE3F5] bg-[#FAF8FE] md:min-h-[227px]"
           >
-            <img
-              src={pcImg}
+            <OptimizedPicture
+              src={pcWebp1040}
+              avifSrcSet={`${pcAvif520} 520w, ${pcAvif1040} 1040w`}
+              webpSrcSet={`${pcWebp520} 520w, ${pcWebp1040} 1040w`}
+              sizes="(max-width: 767px) calc(100vw - 40px), 520px"
+              width={1040}
+              height={585}
+              loading="lazy"
+              decoding="async"
               alt="Progress Calendar 3D lavender tile illustration"
               draggable={false}
               className="pointer-events-none absolute inset-0 h-full w-full object-cover object-right select-none transition-transform duration-500 ease-out group-hover/card:scale-[1.03]"
@@ -95,8 +109,15 @@ export function HomeFeaturesBento() {
             wrapperClassName="flex-1"
             className="min-h-[205px] rounded-[14px] border border-[#EAE3F5] bg-[#FAF8FE] md:min-h-[227px]"
           >
-            <img
-              src={gtImg}
+            <OptimizedPicture
+              src={gtWebp1040}
+              avifSrcSet={`${gtAvif520} 520w, ${gtAvif1040} 1040w`}
+              webpSrcSet={`${gtWebp520} 520w, ${gtWebp1040} 1040w`}
+              sizes="(max-width: 767px) calc(100vw - 40px), 520px"
+              width={1040}
+              height={585}
+              loading="lazy"
+              decoding="async"
               alt="Goal Tracking 3D purple target illustration"
               draggable={false}
               className="pointer-events-none absolute inset-0 h-full w-full object-cover object-right select-none transition-transform duration-500 ease-out group-hover/card:scale-[1.03]"

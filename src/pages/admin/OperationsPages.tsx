@@ -476,7 +476,11 @@ export function AdminExportsPage() {
         };
         worker.onerror = (err) => {
           worker.terminate();
-          reject(new Error(err.message));
+          reject(new Error(err.message || "Excel export worker encountered an error."));
+        };
+        worker.onmessageerror = () => {
+          worker.terminate();
+          reject(new Error("Excel export worker failed to transfer workbook data."));
         };
         worker.postMessage({
           sheetName: scope === "participants" ? "Participants" : "Submissions",
@@ -720,7 +724,7 @@ export function AdminAuditLogsPage() {
         <h1 className="font-heading text-2xl font-bold text-[#181322]">Administrative Audit Logs</h1>
         <p className="text-sm text-[#625B70]">
           Immutable record of application-level reviews, settings updates, exports, and incidents.
-          (Direct Firebase Console role changes are governed by IAM &amp; docs/ADMIN_PROVISIONING.md.)
+          (Direct Firebase Console role changes are governed by IAM access controls.)
         </p>
       </div>
 

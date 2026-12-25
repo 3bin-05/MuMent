@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import pinwheelBladesImg from "@/assets/pinwheel-blades.png";
-import pinwheelPivotImg from "@/assets/pinwheel-pivot.png";
-import pinwheelStandImg from "@/assets/pinwheel-stand.png";
+import { OptimizedPicture } from "@/components/shared/OptimizedPicture";
+import pinwheelBladesAvif220 from "@/assets/optimized/pinwheel-blades-220.avif";
+import pinwheelBladesAvif440 from "@/assets/optimized/pinwheel-blades-440.avif";
+import pinwheelBladesWebp220 from "@/assets/optimized/pinwheel-blades-220.webp";
+import pinwheelBladesWebp440 from "@/assets/optimized/pinwheel-blades-440.webp";
+import pinwheelPivotAvif220 from "@/assets/optimized/pinwheel-pivot-220.avif";
+import pinwheelPivotAvif440 from "@/assets/optimized/pinwheel-pivot-440.avif";
+import pinwheelPivotWebp220 from "@/assets/optimized/pinwheel-pivot-220.webp";
+import pinwheelPivotWebp440 from "@/assets/optimized/pinwheel-pivot-440.webp";
+import pinwheelStandAvif220 from "@/assets/optimized/pinwheel-stand-220.avif";
+import pinwheelStandAvif440 from "@/assets/optimized/pinwheel-stand-440.avif";
+import pinwheelStandWebp220 from "@/assets/optimized/pinwheel-stand-220.webp";
+import pinwheelStandWebp440 from "@/assets/optimized/pinwheel-stand-440.webp";
 
 const PIVOT_X_RATIO = 0.499512;
 const PIVOT_Y_RATIO = 0.501465;
@@ -306,23 +316,44 @@ export function InteractivePinwheel() {
         isDragging ? "cursor-grabbing" : "cursor-grab"
       }`}
     >
-      <img
-        src={pinwheelStandImg}
+      <OptimizedPicture
+        src={pinwheelStandWebp440}
+        avifSrcSet={`${pinwheelStandAvif220} 220w, ${pinwheelStandAvif440} 440w`}
+        webpSrcSet={`${pinwheelStandWebp220} 220w, ${pinwheelStandWebp440} 440w`}
+        sizes="(max-width: 767px) 192px, 208px"
+        width={440}
+        height={440}
+        loading="lazy"
+        decoding="async"
         alt=""
         aria-hidden="true"
         draggable={false}
         className="pointer-events-none absolute inset-0 z-0 h-full w-full object-contain select-none"
       />
-      <img
+      <OptimizedPicture
         ref={bladesRef}
-        src={pinwheelBladesImg}
+        src={pinwheelBladesWebp440}
+        avifSrcSet={`${pinwheelBladesAvif220} 220w, ${pinwheelBladesAvif440} 440w`}
+        webpSrcSet={`${pinwheelBladesWebp220} 220w, ${pinwheelBladesWebp440} 440w`}
+        sizes="(max-width: 767px) 192px, 208px"
+        width={440}
+        height={440}
+        loading="lazy"
+        decoding="async"
         alt="Glossy purple 3D six-petal abstract flower"
         draggable={false}
         style={{ transformOrigin: PIVOT_ORIGIN }}
         className="pointer-events-none absolute inset-0 z-10 h-full w-full object-contain select-none"
       />
-      <img
-        src={pinwheelPivotImg}
+      <OptimizedPicture
+        src={pinwheelPivotWebp440}
+        avifSrcSet={`${pinwheelPivotAvif220} 220w, ${pinwheelPivotAvif440} 440w`}
+        webpSrcSet={`${pinwheelPivotWebp220} 220w, ${pinwheelPivotWebp440} 440w`}
+        sizes="(max-width: 767px) 192px, 208px"
+        width={440}
+        height={440}
+        loading="lazy"
+        decoding="async"
         alt=""
         aria-hidden="true"
         draggable={false}

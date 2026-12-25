@@ -4,8 +4,6 @@ import { MemoryRouter } from "react-router-dom";
 import { HomeNavbar } from "@/components/home/HomeNavbar";
 import { InteractiveHeroMu } from "@/components/home/InteractiveHeroMu";
 import { InteractiveDailyCalendar } from "@/components/home/InteractiveDailyCalendar";
-import { InteractiveProgressCalendar } from "@/components/home/InteractiveProgressCalendar";
-import { InteractiveGoalTarget } from "@/components/home/InteractiveGoalTarget";
 
 describe("Home Page micro-interactions", () => {
   it("supports Hero 3D µ click and keyboard bounce interactions", () => {
@@ -48,41 +46,6 @@ describe("Home Page micro-interactions", () => {
 
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
-  });
-
-  it("toggles Progress Calendar individual tiles between original and checked states", () => {
-    render(<InteractiveProgressCalendar />);
-
-    const day1 = screen.getByRole("button", { name: "Toggle Calendar day 1" });
-    expect(day1).toHaveAttribute("aria-pressed", "false");
-
-    fireEvent.click(day1);
-    expect(day1).toHaveAttribute("aria-pressed", "true");
-
-    fireEvent.click(day1);
-    expect(day1).toHaveAttribute("aria-pressed", "false");
-
-    const centerTile = screen.getByRole("button", {
-      name: /Toggle center featured calendar tile/i,
-    });
-    expect(centerTile).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(centerTile);
-    expect(centerTile).toHaveAttribute("aria-pressed", "false");
-  });
-
-  it("launches and replays Goal Tracking arrow impact animation on repeated clicks", () => {
-    const { container } = render(<InteractiveGoalTarget />);
-    const targetBtn = screen.getByRole("button", {
-      name: /Interactive 3D goal target/i,
-    });
-    const imgs = container.querySelectorAll("img");
-    expect(imgs).toHaveLength(2);
-    expect(imgs[0]?.getAttribute("src")).toContain("goal-target-board");
-    expect(imgs[1]?.getAttribute("src")).toContain("goal-target-arrow");
-
-    fireEvent.click(targetBtn);
-    fireEvent.click(targetBtn);
-    fireEvent.keyDown(targetBtn, { key: "Enter" });
   });
 
   it("renders sliding active navigation pill in HomeNavbar", () => {

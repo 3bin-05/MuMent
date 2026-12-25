@@ -4,6 +4,7 @@ import { motion, MotionConfig, useReducedMotion } from "motion/react";
 import { SignInIllustrationPanel } from "./SignInIllustrationPanel";
 
 interface SignInViewProps {
+  mode?: "login" | "register";
   isLoading: boolean;
   firebaseReady: boolean;
   authError: string | null;
@@ -40,18 +41,20 @@ function GoogleLogoIcon() {
 }
 
 export function SignInView({
+  mode = "login",
   isLoading,
   firebaseReady,
   authError,
   onGoogleSignIn,
 }: SignInViewProps) {
   const prefersReducedMotion = useReducedMotion();
+  const isRegister = mode === "register";
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="flex min-h-screen flex-col bg-white text-[#181322] antialiased">
+      <div className="flex min-h-screen flex-col bg-white text-[#181322] antialiased lg:h-dvh lg:overflow-hidden">
         {/* Top Header */}
-        <header className="flex h-16 shrink-0 items-center justify-between px-6 sm:h-[76px] sm:px-10 lg:px-[64px]">
+        <header className="flex h-14 shrink-0 items-center justify-between px-6 sm:h-16 sm:px-10 lg:h-[68px] lg:px-[64px]">
           <Link
             to="/"
             aria-label="µMENT"
@@ -75,12 +78,12 @@ export function SignInView({
           </Link>
         </header>
 
-        {/* Two-column layout: ~40% Sign In (left) / ~60% 3D Illustration Panel (right) */}
-        <main className="grid flex-1 grid-cols-1 lg:grid-cols-[40fr_60fr]">
+        {/* Two-column single-viewport layout: ~40% Sign In (left) / ~60% 3D Illustration Panel (right) */}
+        <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[40fr_60fr]">
           {/* Left Section */}
           <section
-            aria-label="Sign in"
-            className="flex flex-col justify-between px-6 pt-3 pb-6 sm:px-10 lg:pt-6 lg:pb-10 lg:pl-[68px] lg:pr-8 xl:pl-[90px] xl:pr-12"
+            aria-label={isRegister ? "Register" : "Sign in"}
+            className="flex min-h-0 flex-col justify-between px-6 pt-2 pb-5 sm:px-10 lg:py-6 lg:pl-[68px] lg:pr-8 xl:pl-[90px] xl:pr-12"
           >
             <div className="my-auto mx-auto w-full max-w-[440px] py-4 lg:mx-0 lg:py-0">
               <motion.div
@@ -94,11 +97,13 @@ export function SignInView({
                 </p>
 
                 <h1 className="font-heading mt-3.5 text-[36px] leading-[42px] font-bold tracking-[-0.035em] text-[#110D1B] sm:text-[42px] sm:leading-[48px] xl:text-[46px] xl:leading-[52px]">
-                  Welcome back.
+                  {isRegister ? "Register for µMENT" : "Welcome back."}
                 </h1>
 
-                <p className="mt-3.5 max-w-[330px] text-[15px] leading-[22px] font-normal text-[#4A4358]">
-                  Sign in with the Google account linked to your µMENT registration.
+                <p className="mt-3.5 max-w-[360px] text-[15px] leading-[22px] font-normal text-[#4A4358]">
+                  {isRegister
+                    ? "Sign up with your Google account first. If your account is new, you’ll complete your profile details next."
+                    : "Sign in with the Google account linked to your µMENT registration."}
                 </p>
 
                 {authError && (
@@ -118,7 +123,13 @@ export function SignInView({
                     className="mt-8 inline-flex h-[48px] w-full cursor-pointer items-center justify-center gap-3 rounded-[10px] bg-[#0B0B0D] px-5 text-[15px] leading-[20px] font-medium text-white transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#1F1A2C] hover:shadow-[0_12px_24px_-10px_rgba(11,11,13,0.45)] active:translate-y-0 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9] focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60 sm:h-[52px]"
                   >
                     <GoogleLogoIcon />
-                    <span>{isLoading ? "Checking authentication..." : "Sign in with Google"}</span>
+                    <span>
+                      {isLoading
+                        ? "Checking authentication..."
+                        : isRegister
+                          ? "Continue with Google"
+                          : "Sign in with Google"}
+                    </span>
                   </button>
                 ) : (
                   <div
@@ -135,13 +146,27 @@ export function SignInView({
                 )}
 
                 <p className="mt-6 text-[14px] leading-[20px] text-[#4A4358]">
-                  New to µMENT?{" "}
-                  <Link
-                    to="/register"
-                    className="font-medium text-[#6D28D9] transition-colors hover:text-[#5B21B6] hover:underline"
-                  >
-                    Register now
-                  </Link>
+                  {isRegister ? (
+                    <>
+                      Already registered?{" "}
+                      <Link
+                        to="/login"
+                        className="font-medium text-[#6D28D9] transition-colors hover:text-[#5B21B6] hover:underline"
+                      >
+                        Sign in here
+                      </Link>
+                    </>
+                  ) : (
+                    <>
+                      New to µMENT?{" "}
+                      <Link
+                        to="/register"
+                        className="font-medium text-[#6D28D9] transition-colors hover:text-[#5B21B6] hover:underline"
+                      >
+                        Register now
+                      </Link>
+                    </>
+                  )}
                 </p>
               </motion.div>
             </div>
@@ -160,12 +185,12 @@ export function SignInView({
             </footer>
           </section>
 
-          {/* Right Section: Large Rounded 3D Illustration Panel */}
+          {/* Right Section: Large Rounded 3D Illustration Panel fitting cleanly inside viewport */}
           <section
             aria-label="µMENT 30-day growth visual"
-            className="px-4 pb-6 sm:px-8 lg:pt-1 lg:pr-10 lg:pb-9 lg:pl-2"
+            className="min-h-0 px-4 pb-5 sm:px-8 lg:pt-0 lg:pr-10 lg:pb-7 lg:pl-2"
           >
-            <div className="mx-auto aspect-[905/842] w-full max-w-[540px] lg:mx-0 lg:aspect-auto lg:h-full lg:max-w-none lg:min-h-[540px]">
+            <div className="mx-auto aspect-square w-full max-w-[460px] lg:mx-0 lg:aspect-auto lg:h-full lg:max-w-none">
               <SignInIllustrationPanel />
             </div>
           </section>

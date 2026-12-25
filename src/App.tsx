@@ -184,8 +184,8 @@ export function App() {
                   <Route path="*" element={<NotFoundPage />} />
                 </Route>
 
-                {/* Onboarding & Direct 4-Step Registration */}
-                <Route path="/register" element={<OnboardingPage />} />
+                {/* Registration & Authentication */}
+                <Route path="/register" element={<AuthEntryPage mode="register" />} />
                 <Route element={<RequireAuth />}>
                   <Route path="/onboarding" element={<OnboardingPage />} />
                 </Route>

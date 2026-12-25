@@ -1,4 +1,5 @@
 import { MotionConfig } from "motion/react";
+import { HomeBeyondThirtyDays } from "@/components/home/HomeBeyondThirtyDays";
 import { HomeFeaturesBento } from "@/components/home/HomeFeaturesBento";
 import { HomeHero } from "@/components/home/HomeHero";
 import { HomeNavbar } from "@/components/home/HomeNavbar";
@@ -20,6 +21,7 @@ export function HomePage() {
       ? "/student/dashboard"
       : "/onboarding";
 
+  const loginOrPortalPath = isAuthenticated ? portalPath : "/login";
   const registerOrPortalPath = isAuthenticated ? portalPath : "/register";
   const programmeName = data?.challenge.name ?? "AUDERE ’26";
 
@@ -31,13 +33,14 @@ export function HomePage() {
       <main id="top" className="flex-1 bg-white">
         <HomeHero
           programmeName={programmeName}
-          ctaPath={registerOrPortalPath}
+          ctaPath={loginOrPortalPath}
           isAuthenticated={isAuthenticated}
         />
 
         <section id="gateway" className="mx-auto max-w-[1140px] px-4 pb-12 md:px-8">
           <div className="border border-[#ECE8F2] bg-white">
             <HomeFeaturesBento />
+            <HomeBeyondThirtyDays />
             <HomeRegistrationFooter
               ctaPath={registerOrPortalPath}
               isAuthenticated={isAuthenticated}
