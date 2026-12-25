@@ -6,7 +6,7 @@ import {
   useReducedMotion,
   useSpring,
 } from "motion/react";
-import signinMuImg from "@/assets/signin-mu-3d.png";
+import signinMuImg from "@/assets/hero-mu-3d.png";
 import signinStaircaseBgImg from "@/assets/signin-staircase-bg.png";
 
 export function SignInIllustrationPanel() {

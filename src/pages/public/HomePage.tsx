@@ -35,8 +35,8 @@ export function HomePage() {
           isAuthenticated={isAuthenticated}
         />
 
-        <section id="gateway" className="mx-auto max-w-5xl px-4 pb-10 md:px-6">
-          <div className="overflow-hidden rounded-[22px] border border-[#E7E0F0] bg-white">
+        <section id="gateway" className="mx-auto max-w-[1140px] px-4 pb-12 md:px-8">
+          <div className="border border-[#ECE8F2] bg-white">
             <HomeFeaturesBento />
             <HomeRegistrationFooter
               ctaPath={registerOrPortalPath}

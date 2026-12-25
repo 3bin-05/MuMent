@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, useMotionValue, useReducedMotion, useSpring } from "motion/react";
-import heroMuImg from "@/assets/hero-mu-3d.png";
+import heroMuImg from "@/assets/mainmu.png";
 
 export function InteractiveHeroMu() {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -72,7 +72,7 @@ export function InteractiveHeroMu() {
       onClick={triggerBounce}
       onKeyDown={handleKeyDown}
       style={{ perspective: 900 }}
-      className="flex h-60 w-60 cursor-pointer items-center justify-center rounded-full select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9] sm:h-68 sm:w-68"
+      className="flex h-60 w-60 cursor-pointer items-center justify-center rounded-full p-2.5 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9] sm:h-72 sm:w-72 sm:p-3 lg:h-[300px] lg:w-[300px] lg:p-3.5"
     >
       <motion.div
         style={prefersReducedMotion ? undefined : { rotateX, rotateY }}
@@ -113,7 +113,7 @@ export function InteractiveHeroMu() {
             src={heroMuImg}
             alt="Glossy inflated 3D purple µ symbol"
             draggable={false}
-            className="pointer-events-none h-full w-full object-contain drop-shadow-[0_18px_28px_rgba(109,40,217,0.28)] select-none"
+            className="pointer-events-none h-full w-full -translate-x-[1.5%] object-contain drop-shadow-[0_18px_28px_rgba(109,40,217,0.28)] select-none"
           />
         </motion.div>
       </motion.div>

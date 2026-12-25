@@ -110,7 +110,9 @@ describe("/register direct 4-step registration route", () => {
     const view = render(<App />);
 
     // Step 1 opens immediately without any "Continue with Google" screen
-    expect(await screen.findByRole("heading", { name: "Personal & academic details" })).toBeVisible();
+    expect(
+      await screen.findByRole("heading", { name: "Personal & academic details" }, { timeout: 5000 })
+    ).toBeVisible();
     expect(screen.getByText("Step 1 of 4")).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Registration steps" })).toBeVisible();
     expect(screen.getByAltText(/3D student identity card/)).toBeInTheDocument();

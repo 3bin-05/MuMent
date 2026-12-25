@@ -1,7 +1,7 @@
-import { useState } from "react";
-import { Link, NavLink, Outlet } from "react-router-dom";
-import { Menu, X, ArrowRight } from "lucide-react";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { ArrowRight } from "lucide-react";
 import { BrandMark } from "@/components/shared/BrandMark";
+import { StaggeredMenu } from "@/components/shared/StaggeredMenu";
 import { Button } from "@/components/ui/button";
 import { useAppAuth } from "@/providers/AuthProvider";
 
@@ -13,7 +13,7 @@ const NAV_LINKS = [
 ];
 
 export function PublicLayout() {
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const { pathname } = useLocation();
   const { isAuthenticated, isAdmin, onboardingCompleted } = useAppAuth();
 
   const portalPath = isAdmin
@@ -64,59 +64,54 @@ export function PublicLayout() {
             )}
           </div>
 
-          <button
-            type="button"
-            aria-label={mobileOpen ? "Close menu" : "Open menu"}
-            aria-expanded={mobileOpen}
-            onClick={() => setMobileOpen((v) => !v)}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[#E7E0F0] text-[#181322] md:hidden"
-          >
-            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
-        </div>
-
-        {mobileOpen && (
-          <div className="border-t border-[#E7E0F0] bg-[#F9F7FD] px-4 py-4 md:hidden">
-            <nav aria-label="Mobile navigation" className="flex flex-col gap-2">
-              {NAV_LINKS.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  onClick={() => setMobileOpen(false)}
-                  className={({ isActive }) =>
-                    `rounded-lg px-3 py-2 text-sm font-medium ${
-                      isActive ? "bg-[#F3EEFC] text-[#6D28D9]" : "text-[#181322] hover:bg-white"
-                    }`
-                  }
-                >
-                  {item.label}
-                </NavLink>
-              ))}
-              <div className="mt-2 flex flex-col gap-2 border-t border-[#E7E0F0] pt-3">
-                {isAuthenticated ? (
-                  <Button asChild>
-                    <Link to={portalPath} onClick={() => setMobileOpen(false)}>
+          <div className="md:hidden">
+            <StaggeredMenu
+              position="right"
+              colors={["#F3EEFC", "#DDD6FE", "#6D28D9"]}
+              accentColor="#6D28D9"
+              menuButtonColor="#181322"
+              openMenuButtonColor="#6D28D9"
+              changeMenuColorOnOpen={true}
+              displayItemNumbering={true}
+              displaySocials={true}
+              socialsHeading="Governance & Support"
+              brandWordmark={<BrandMark subtitle="µLearn SBC · AUDERE ’26" />}
+              items={[
+                { label: "Home", link: "/", isActive: pathname === "/" },
+                ...NAV_LINKS.map((item) => ({
+                  label: item.label,
+                  link: item.to,
+                  isActive: pathname === item.to,
+                })),
+              ]}
+              socialItems={[
+                { label: "Status", link: "/status" },
+                { label: "Contact", link: "/contact" },
+                { label: "Privacy", link: "/privacy" },
+                { label: "Terms", link: "/terms" },
+              ]}
+              footerAction={
+                isAuthenticated ? (
+                  <Button asChild className="w-full">
+                    <Link to={portalPath}>
                       Dashboard
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
                     </Link>
                   </Button>
                 ) : (
-                  <>
-                    <Button asChild variant="outline">
-                      <Link to="/login" onClick={() => setMobileOpen(false)}>
-                        Sign In
-                      </Link>
+                  <div className="flex flex-col gap-2">
+                    <Button asChild variant="outline" className="w-full">
+                      <Link to="/login">Sign In</Link>
                     </Button>
-                    <Button asChild>
-                      <Link to="/register" onClick={() => setMobileOpen(false)}>
-                        Register
-                      </Link>
+                    <Button asChild className="w-full">
+                      <Link to="/register">Register</Link>
                     </Button>
-                  </>
-                )}
-              </div>
-            </nav>
+                  </div>
+                )
+              }
+            />
           </div>
-        )}
+        </div>
       </header>
 
       <main className="flex-1">

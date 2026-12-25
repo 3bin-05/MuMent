@@ -35,6 +35,7 @@ export default defineConfig({
           "vendor-firebase-auth": ["firebase/app", "firebase/auth"],
           "vendor-firebase-db": ["firebase/firestore"],
           "vendor-ui": ["lucide-react", "sonner", "class-variance-authority", "clsx", "tailwind-merge"],
+          "vendor-gsap": ["gsap"],
           "vendor-charts": ["recharts"],
         },
       },

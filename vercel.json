@@ -9,7 +9,7 @@
       "destination": "/api/handler?__path=$1"
     },
     {
-      "source": "/((?!api/|assets/|branding/).*)",
+      "source": "/((?!api/|assets/|branding/|mulearn\\.ico).*)",
       "destination": "/index.html"
     }
   ],

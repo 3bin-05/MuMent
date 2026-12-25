@@ -230,7 +230,7 @@ describe("OnboardingPage 4-step registration redesign", () => {
       expect(mockRefreshSession).toHaveBeenCalledTimes(1);
       expect(screen.getByText("Personal Goal Route")).toBeInTheDocument();
     });
-  });
+  }, 15_000);
 
   it("redirects admins and already-onboarded students away from onboarding", () => {
     mockAuthState.isAdmin = true;

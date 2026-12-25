@@ -9,14 +9,18 @@ interface HomeHeroProps {
 
 export function HomeHero({ programmeName, ctaPath, isAuthenticated }: HomeHeroProps) {
   return (
-    <section id="challenge" className="relative overflow-hidden bg-white">
+    <section
+      id="challenge"
+      className="relative flex min-h-[calc(100dvh-4rem)] flex-col justify-between overflow-hidden bg-white"
+    >
+      {/* Wide, lower-profile 6-tier stepped pixel-pyramid backdrop */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 flex h-[430px] justify-center overflow-hidden [mask-image:linear-gradient(to_right,transparent_2%,black_12%,black_88%,transparent_98%)]"
+        className="pointer-events-none absolute inset-x-0 top-0 flex h-[78%] min-h-[500px] max-h-[575px] justify-center overflow-hidden [mask-image:linear-gradient(to_right,transparent_0%,black_5%,black_95%,transparent_100%)]"
       >
         <svg
-          className="h-full w-full max-w-7xl"
-          viewBox="0 0 1280 430"
+          className="h-full w-full"
+          viewBox="0 0 1440 582"
           fill="none"
           preserveAspectRatio="xMidYMin slice"
           xmlns="http://www.w3.org/2000/svg"
@@ -24,107 +28,116 @@ export function HomeHero({ programmeName, ctaPath, isAuthenticated }: HomeHeroPr
           <defs>
             <linearGradient
               id="steppedPurpleGrad"
-              x1="640"
+              x1="720"
               y1="0"
-              x2="640"
-              y2="400"
+              x2="720"
+              y2="542"
               gradientUnits="userSpaceOnUse"
             >
-              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0" />
-              <stop offset="16%" stopColor="#EFE4FF" stopOpacity="0.65" />
-              <stop offset="56%" stopColor="#A96BFF" stopOpacity="0.56" />
-              <stop offset="86%" stopColor="#9B5CFF" stopOpacity="0.34" />
-              <stop offset="100%" stopColor="#F4ECFF" stopOpacity="0.06" />
+              <stop offset="0%" stopColor="#F5EEFE" stopOpacity="0.18" />
+              <stop offset="16%" stopColor="#F5EBFF" stopOpacity="0.54" />
+              <stop offset="44%" stopColor="#D8B4FE" stopOpacity="0.72" />
+              <stop offset="74%" stopColor="#A855F7" stopOpacity="0.68" />
+              <stop offset="92%" stopColor="#C084FC" stopOpacity="0.44" />
+              <stop offset="100%" stopColor="#EDE9FE" stopOpacity="0.18" />
             </linearGradient>
             <radialGradient id="centerGlow" cx="50%" cy="54%" r="34%">
-              <stop offset="0%" stopColor="#8F4DFF" stopOpacity="0.34" />
-              <stop offset="65%" stopColor="#B88CFF" stopOpacity="0.14" />
-              <stop offset="100%" stopColor="#9B5CFF" stopOpacity="0" />
+              <stop offset="0%" stopColor="#9333EA" stopOpacity="0.46" />
+              <stop offset="55%" stopColor="#A855F7" stopOpacity="0.24" />
+              <stop offset="100%" stopColor="#A855F7" stopOpacity="0" />
             </radialGradient>
           </defs>
 
-          <g stroke="#EEEEEE" strokeWidth="1">
-            <line x1="80" y1="0" x2="80" y2="440" />
-            <line x1="160" y1="0" x2="160" y2="440" />
-            <line x1="240" y1="0" x2="240" y2="440" />
-            <line x1="320" y1="0" x2="320" y2="440" />
-            <line x1="400" y1="0" x2="400" y2="440" />
-            <line x1="480" y1="0" x2="480" y2="440" />
-            <line x1="560" y1="0" x2="560" y2="440" />
-            <line x1="640" y1="0" x2="640" y2="440" />
-            <line x1="720" y1="0" x2="720" y2="440" />
-            <line x1="800" y1="0" x2="800" y2="440" />
-            <line x1="880" y1="0" x2="880" y2="440" />
-            <line x1="960" y1="0" x2="960" y2="440" />
-            <line x1="1040" y1="0" x2="1040" y2="440" />
-            <line x1="1120" y1="0" x2="1120" y2="440" />
-            <line x1="1200" y1="0" x2="1200" y2="440" />
-            <line x1="0" y1="80" x2="1280" y2="80" />
-            <line x1="0" y1="160" x2="1280" y2="160" />
-            <line x1="0" y1="240" x2="1280" y2="240" />
-            <line x1="0" y1="320" x2="1280" y2="320" />
-            <line x1="0" y1="400" x2="1280" y2="400" />
+          {/* Subtle full-width architectural grid lines */}
+          <g stroke="#F1EFF6" strokeWidth="1">
+            <line x1="90" y1="0" x2="90" y2="582" />
+            <line x1="180" y1="0" x2="180" y2="582" />
+            <line x1="270" y1="0" x2="270" y2="582" />
+            <line x1="360" y1="0" x2="360" y2="582" />
+            <line x1="450" y1="0" x2="450" y2="582" />
+            <line x1="540" y1="0" x2="540" y2="582" />
+            <line x1="630" y1="0" x2="630" y2="582" />
+            <line x1="720" y1="0" x2="720" y2="582" />
+            <line x1="810" y1="0" x2="810" y2="582" />
+            <line x1="900" y1="0" x2="900" y2="582" />
+            <line x1="990" y1="0" x2="990" y2="582" />
+            <line x1="1080" y1="0" x2="1080" y2="582" />
+            <line x1="1170" y1="0" x2="1170" y2="582" />
+            <line x1="1260" y1="0" x2="1260" y2="582" />
+            <line x1="1350" y1="0" x2="1350" y2="582" />
+            <line x1="0" y1="78" x2="1440" y2="78" />
+            <line x1="0" y1="156" x2="1440" y2="156" />
+            <line x1="0" y1="234" x2="1440" y2="234" />
+            <line x1="0" y1="312" x2="1440" y2="312" />
+            <line x1="0" y1="390" x2="1440" y2="390" />
+            <line x1="0" y1="542" x2="1440" y2="542" />
           </g>
 
+          {/* Inverted symmetric 6-tier stepped purple pixel-staircase stretched wider with reduced downward height */}
           <path
-            d="M80 0H1200V80H1040V160H960V240H800V320H720V400H560V320H480V240H320V160H240V80H80V0Z"
+            d="M90 0H1350V78H1260V156H1170V234H990V312H900V390H810V542H630V390H540V312H450V234H270V156H180V78H90V0Z"
             fill="url(#steppedPurpleGrad)"
           />
 
-          <g stroke="#FFFFFF" strokeOpacity="0.45" strokeWidth="1">
-            <line x1="160" y1="0" x2="160" y2="80" />
-            <line x1="240" y1="0" x2="240" y2="160" />
-            <line x1="320" y1="0" x2="320" y2="240" />
-            <line x1="400" y1="0" x2="400" y2="240" />
-            <line x1="480" y1="0" x2="480" y2="320" />
-            <line x1="560" y1="0" x2="560" y2="400" />
-            <line x1="640" y1="0" x2="640" y2="400" />
-            <line x1="720" y1="0" x2="720" y2="400" />
-            <line x1="800" y1="0" x2="800" y2="320" />
-            <line x1="880" y1="0" x2="880" y2="240" />
-            <line x1="960" y1="0" x2="960" y2="240" />
-            <line x1="1040" y1="0" x2="1040" y2="160" />
-            <line x1="1120" y1="0" x2="1120" y2="80" />
-            <line x1="80" y1="80" x2="1200" y2="80" />
-            <line x1="240" y1="160" x2="1040" y2="160" />
-            <line x1="320" y1="240" x2="960" y2="240" />
-            <line x1="480" y1="320" x2="800" y2="320" />
+          {/* Crisp translucent grid highlights inside the stepped purple blocks */}
+          <g stroke="#FFFFFF" strokeOpacity="0.48" strokeWidth="1">
+            <line x1="180" y1="0" x2="180" y2="78" />
+            <line x1="270" y1="0" x2="270" y2="156" />
+            <line x1="360" y1="0" x2="360" y2="234" />
+            <line x1="450" y1="0" x2="450" y2="312" />
+            <line x1="540" y1="0" x2="540" y2="390" />
+            <line x1="630" y1="0" x2="630" y2="542" />
+            <line x1="720" y1="0" x2="720" y2="542" />
+            <line x1="810" y1="0" x2="810" y2="542" />
+            <line x1="900" y1="0" x2="900" y2="390" />
+            <line x1="990" y1="0" x2="990" y2="312" />
+            <line x1="1080" y1="0" x2="1080" y2="234" />
+            <line x1="1170" y1="0" x2="1170" y2="156" />
+            <line x1="1260" y1="0" x2="1260" y2="78" />
+            <line x1="90" y1="78" x2="1350" y2="78" />
+            <line x1="180" y1="156" x2="1260" y2="156" />
+            <line x1="270" y1="234" x2="1170" y2="234" />
+            <line x1="450" y1="312" x2="990" y2="312" />
+            <line x1="540" y1="390" x2="900" y2="390" />
           </g>
 
-          <rect x="240" y="40" width="800" height="360" fill="url(#centerGlow)" />
+          <rect x="270" y="70" width="900" height="360" fill="url(#centerGlow)" />
         </svg>
       </div>
 
-      <div className="relative z-10 mx-auto max-w-7xl px-4 pt-7 pb-10 md:px-6 lg:px-8">
-        <p className="mb-3 text-center text-[12px] leading-[16px] font-semibold tracking-[0.01em] text-[#181322]">
+      <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 flex-col justify-between px-4 pt-6 pb-6 md:px-8 md:pt-8 md:pb-8">
+        <p className="text-center text-[15px] leading-[20px] font-bold tracking-[0.005em] text-[#110D1B] sm:text-[16px] sm:leading-[22px]">
           {programmeName} • µLearn SBC
         </p>
 
-        <div className="grid grid-cols-1 items-center gap-y-6 lg:grid-cols-[1fr_auto_1fr] lg:gap-x-10 lg:gap-y-2 xl:gap-x-14">
-          <div className="order-3 flex w-full flex-col gap-2 text-left sm:max-w-sm lg:order-none lg:col-start-1 lg:row-start-1 lg:w-[270px] lg:max-w-none lg:self-center lg:justify-self-start lg:pt-8">
-            <h1 className="font-heading text-balance text-[25px] leading-[31px] font-bold tracking-[-0.025em] text-[#181322]">
+        <div className="grid flex-1 grid-cols-1 items-center gap-y-7 pt-4 pb-2 lg:grid-cols-[1fr_auto_1fr] lg:grid-rows-[1fr_auto] lg:gap-x-10 lg:gap-y-4 xl:gap-x-14">
+          {/* Left column: pushed down near bottom baseline alongside CTA */}
+          <div className="order-3 flex w-full flex-col gap-3 text-left sm:max-w-md lg:order-none lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:w-[305px] lg:max-w-none lg:self-end lg:justify-self-start lg:pb-2 xl:pb-3">
+            <h1 className="font-heading text-balance text-[31px] leading-[37px] font-bold tracking-[-0.03em] text-[#110D1B] sm:text-[35px] sm:leading-[41px]">
               30 Days of
               <br />
               Consistency,
               <br />
               One Goal at a Time
             </h1>
-            <p className="text-[13px] leading-[19px] font-normal text-[#625B70]">
+            <p className="text-[15.5px] leading-[22px] font-normal text-[#4A4358] sm:text-[16px] sm:leading-[23px]">
               Set your personal goal, complete a daily µLearn task, and document your progress
               throughout the µMENT challenge.
             </p>
           </div>
 
-          <div className="order-1 flex items-center justify-center lg:order-none lg:col-start-2 lg:row-start-1 lg:self-center lg:justify-self-center">
+          {/* Center column: Interactive glossy 3D µ centerpiece */}
+          <div className="order-1 flex -translate-y-4 items-center justify-center sm:-translate-y-6 lg:order-none lg:col-start-2 lg:row-start-1 lg:mt-0 lg:-translate-y-10 lg:self-center lg:justify-self-center">
             <InteractiveHeroMu />
           </div>
 
-          <div className="order-2 flex flex-col items-center justify-self-center lg:order-none lg:col-start-2 lg:row-start-2">
+          {/* Bottom-center CTA pill positioned lower beneath the taller pyramid */}
+          <div className="order-2 flex justify-center lg:order-none lg:col-start-2 lg:row-start-2 lg:pt-12 xl:pt-16">
             <Link
               to={ctaPath}
-              className="group inline-flex items-center justify-center gap-2 rounded-[10px] bg-[#181322] px-6 py-2.5 text-[13px] leading-[18px] font-semibold text-white transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#6D28D9] hover:shadow-[0_12px_24px_-10px_rgba(109,40,217,0.5)] active:translate-y-0 active:scale-[0.97]"
+              className="group inline-flex items-center justify-center gap-2 rounded-[12px] bg-[#110D1B] px-8 py-4 text-[15px] leading-[20px] font-semibold text-white transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#6D28D9] hover:shadow-[0_12px_24px_-10px_rgba(109,40,217,0.5)] active:translate-y-0 active:scale-[0.97]"
             >
-              <span>{isAuthenticated ? "Open Dashboard" : "Start Your Journey"}</span>
+              <span>{isAuthenticated ? "Dashboard" : "Start Your Journey"}</span>
               <span
                 aria-hidden="true"
                 className="inline-block transition-transform duration-200 group-hover:translate-x-1"
@@ -132,22 +145,14 @@ export function HomeHero({ programmeName, ctaPath, isAuthenticated }: HomeHeroPr
                 →
               </span>
             </Link>
-
-            <div className="mt-5 flex items-center justify-center gap-3" aria-hidden="true">
-              <svg width="10" height="6" viewBox="0 0 10 6" fill="none" className="text-[#181322]">
-                <path d="M0 0.5L5 5.5L10 0.5H0Z" fill="currentColor" />
-              </svg>
-              <span className="h-1.5 w-1.5 rounded-full bg-[#E7E0F0]" />
-              <span className="h-1.5 w-1.5 rounded-full bg-[#E7E0F0]" />
-              <span className="h-1.5 w-1.5 rounded-full bg-[#E7E0F0]" />
-            </div>
           </div>
 
-          <div className="order-4 flex w-full flex-col gap-2 text-left sm:max-w-sm lg:order-none lg:col-start-3 lg:row-start-1 lg:w-[270px] lg:max-w-none lg:self-center lg:justify-self-end lg:pt-8">
-            <h2 className="font-heading text-[25px] leading-[31px] font-bold tracking-[-0.025em] text-[#181322]">
+          {/* Right column: pushed down near bottom baseline alongside CTA */}
+          <div className="order-4 flex w-full flex-col gap-3 text-left sm:max-w-md lg:order-none lg:col-start-3 lg:row-span-2 lg:row-start-1 lg:w-[290px] lg:max-w-none lg:self-end lg:justify-self-end lg:pb-2 xl:pb-3">
+            <h2 className="font-heading text-[31px] leading-[37px] font-bold tracking-[-0.03em] text-[#110D1B] sm:text-[35px] sm:leading-[41px]">
               Daily Progress
             </h2>
-            <p className="text-[13px] leading-[19px] font-normal text-[#625B70]">
+            <p className="text-[15.5px] leading-[22px] font-normal text-[#4A4358] sm:text-[16px] sm:leading-[23px]">
               Track streaks, submissions, and challenge completion in one focused platform.
             </p>
           </div>
