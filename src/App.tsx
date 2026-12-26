@@ -14,6 +14,9 @@ import { PublicLayout } from "@/layouts/PublicLayout";
 import { HomePage } from "@/pages/public/HomePage";
 
 // Lazy-loaded secondary public, auth, and authenticated portal bundles
+const AuderePage = lazy(() =>
+  import("@/pages/public/AuderePage").then((m) => ({ default: m.AuderePage }))
+);
 const AboutPage = lazy(() =>
   import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.AboutPage }))
 );
@@ -167,8 +170,9 @@ export function App() {
             <OfflineBanner />
             <Suspense fallback={<RouteFallback />}>
               <Routes>
-                {/* Redesigned Home & Sign In Pages */}
+                {/* Redesigned Home, AUDERE ’26 & Sign In Pages */}
                 <Route path="/" element={<HomePage />} />
+                <Route path="/audere" element={<AuderePage />} />
                 <Route path="/login" element={<AuthEntryPage mode="login" />} />
 
                 {/* Public Routes */}

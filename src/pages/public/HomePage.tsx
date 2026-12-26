@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { useLocation } from "react-router-dom";
 import { MotionConfig } from "motion/react";
 import { HomeBeyondThirtyDays } from "@/components/home/HomeBeyondThirtyDays";
 import { HomeFeaturesBento } from "@/components/home/HomeFeaturesBento";
@@ -8,8 +10,17 @@ import { usePublicChallenge } from "@/hooks/usePublicChallenge";
 import { useOptionalAppAuth } from "@/providers/AuthProvider";
 
 export function HomePage() {
+  const { hash } = useLocation();
   const { data } = usePublicChallenge();
   const auth = useOptionalAppAuth();
+
+  useEffect(() => {
+    if (!hash) return;
+    const target = document.getElementById(hash.slice(1));
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [hash]);
 
   const isAuthenticated = auth?.isAuthenticated ?? false;
   const isAdmin = auth?.isAdmin ?? false;

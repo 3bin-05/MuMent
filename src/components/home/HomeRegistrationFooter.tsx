@@ -64,7 +64,7 @@ export function HomeRegistrationFooter({
           </a>
 
           <Link
-            to="/rules"
+            to="/audere"
             className="flex items-center justify-center py-2 text-[14px] leading-[18px] font-semibold tracking-[0.005em] text-[#110D1B] transition-colors hover:text-[#6D28D9] md:text-[15px]"
           >
             AUDERE ’26

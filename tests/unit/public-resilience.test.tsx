@@ -62,7 +62,7 @@ describe("Public website resilience", () => {
       "href",
       "https://mulearn-sbc.vercel.app"
     );
-    expect(screen.getByRole("link", { name: /AUDERE ’26/i })).toHaveAttribute("href", "/rules");
+    expect(screen.getByRole("link", { name: /AUDERE ’26/i })).toHaveAttribute("href", "/audere");
     expect(screen.getByRole("link", { name: /^IBS Software$/i })).toHaveAttribute(
       "href",
       "https://www.ibsplc.com"

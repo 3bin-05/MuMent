@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { StaggeredMenu, type StaggeredMenuItem } from "@/components/shared/StaggeredMenu";
 
@@ -16,10 +16,18 @@ const SECTION_LINKS = [
 ] as const;
 
 export function HomeNavbar({ isAuthenticated, portalPath }: HomeNavbarProps) {
-  const [activeSection, setActiveSection] = useState<string>("top");
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const isHomePage = pathname === "/";
+  const [activeSection, setActiveSection] = useState<string>(isHomePage ? "top" : "");
   const prefersReducedMotion = useReducedMotion();
 
   useEffect(() => {
+    if (!isHomePage) {
+      setActiveSection("");
+      return;
+    }
+    setActiveSection("top");
     if (typeof window === "undefined") return;
     const sectionIds = ["leaderboard", "gateway", "challenge", "top"] as const;
     const handleScroll = () => {
@@ -41,19 +49,26 @@ export function HomeNavbar({ isAuthenticated, portalPath }: HomeNavbarProps) {
 
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
+  }, [isHomePage]);
 
-  const scrollToSection = useCallback((sectionId: string) => {
-    setActiveSection(sectionId);
-    if (sectionId === "top") {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-      return;
-    }
-    const target = document.getElementById(sectionId);
-    if (target) {
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-  }, []);
+  const scrollToSection = useCallback(
+    (sectionId: string) => {
+      if (!isHomePage) {
+        navigate(sectionId === "top" ? "/" : `/#${sectionId}`);
+        return;
+      }
+      setActiveSection(sectionId);
+      if (sectionId === "top") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+      const target = document.getElementById(sectionId);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    },
+    [isHomePage, navigate],
+  );
 
   const ctaPath = isAuthenticated ? portalPath : "/login";
   const ctaLabel = isAuthenticated ? "Dashboard" : "Register / Log In";
@@ -104,11 +119,11 @@ export function HomeNavbar({ isAuthenticated, portalPath }: HomeNavbarProps) {
             className="hidden items-center justify-self-center gap-1 rounded-[10px] border border-[#E7E0F0] bg-[#F9F7FD] px-1.5 py-1 md:flex"
           >
             {SECTION_LINKS.map((item) => {
-              const isActive = activeSection === item.id;
+              const isActive = isHomePage && activeSection === item.id;
               return (
                 <a
                   key={item.id}
-                  href={item.href}
+                  href={item.id === "top" ? "/" : `/#${item.id}`}
                   onClick={(e) => {
                     e.preventDefault();
                     scrollToSection(item.id);
