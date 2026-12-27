@@ -61,15 +61,15 @@ function toIso(val: unknown): string {
   return new Date().toISOString();
 }
 
-export async function fetchStudentNotifications(
+export async function fetchStudentNotificationsList(
   db: Firestore,
   uid: string
-): Promise<{ notifications: StudentNotificationItem[]; announcements: AnnouncementDoc[] }> {
+): Promise<StudentNotificationItem[]> {
   const notifSnap = await getDocs(
     query(collection(db, "notifications", uid, "items"), orderBy("createdAt", "desc"), limit(50))
   );
 
-  const notifications: StudentNotificationItem[] = notifSnap.docs.map((d) => {
+  return notifSnap.docs.map((d) => {
     const raw = d.data() as Record<string, unknown>;
     return {
       id: d.id,
@@ -82,17 +82,22 @@ export async function fetchStudentNotifications(
       createdAt: toIso(raw["createdAt"]),
     };
   });
+}
 
+export async function fetchPublishedAnnouncements(
+  db: Firestore,
+  challengeId = PRIMARY_CHALLENGE_ID
+): Promise<AnnouncementDoc[]> {
   const annSnap = await getDocs(
     query(
       collection(db, "announcements"),
-      where("challengeId", "==", PRIMARY_CHALLENGE_ID),
+      where("challengeId", "==", challengeId),
       where("isPublished", "==", true),
       limit(20)
     )
   );
 
-  const announcements: AnnouncementDoc[] = annSnap.docs
+  return annSnap.docs
     .map((d) => {
       const raw = d.data() as Record<string, unknown>;
       return {
@@ -107,7 +112,16 @@ export async function fetchStudentNotifications(
     })
     .sort((a, b) => Date.parse(b.publishedAt ?? b.createdAt) - Date.parse(a.publishedAt ?? a.createdAt))
     .slice(0, 10);
+}
 
+export async function fetchStudentNotifications(
+  db: Firestore,
+  uid: string
+): Promise<{ notifications: StudentNotificationItem[]; announcements: AnnouncementDoc[] }> {
+  const [notifications, announcements] = await Promise.all([
+    fetchStudentNotificationsList(db, uid),
+    fetchPublishedAnnouncements(db, PRIMARY_CHALLENGE_ID),
+  ]);
   return { notifications, announcements };
 }
 
@@ -122,19 +136,19 @@ export async function markStudentNotificationRead(
   });
 }
 
-export async function loadStudentDashboardData(
-  db: Firestore,
-  uid: string
-): Promise<StudentDashboardData> {
-  const enrollmentId = `${PRIMARY_CHALLENGE_ID}_${uid}`;
-  const nowMs = Date.now();
-
-  const [{ challenge, schedule }, goal, submissions, alertBundle] = await Promise.all([
-    fetchChallengeAndSchedule(db),
-    fetchPersonalGoal(db, enrollmentId),
-    fetchStudentSubmissions(db, enrollmentId, uid),
-    fetchStudentNotifications(db, uid),
-  ]);
+export function buildStudentDashboardData(params: {
+  challenge: ChallengeSummary;
+  schedule: ChallengeDaySchedule[];
+  enrollmentId: string;
+  goal: PersonalGoalDoc | null;
+  submissions: DailySubmissionDoc[];
+  notifications: StudentNotificationItem[];
+  announcements: AnnouncementDoc[];
+  nowMs?: number;
+}): StudentDashboardData {
+  const nowMs = params.nowMs ?? Date.now();
+  const { challenge, schedule, enrollmentId, goal, submissions, notifications, announcements } =
+    params;
 
   const consistency = evaluateParticipantConsistency({
     schedule,
@@ -153,8 +167,7 @@ export async function loadStudentDashboardData(
   const activeDaySubmission = activeWindow
     ? submissions.find((s) => s.dayId === activeWindow.id) ?? null
     : null;
-  const nextWindow =
-    schedule.find((d) => Date.parse(d.submissionOpenAt) > nowMs) ?? null;
+  const nextWindow = schedule.find((d) => Date.parse(d.submissionOpenAt) > nowMs) ?? null;
 
   const currentProgrammeDay = getCurrentProgrammeDayNumber(
     challenge.activityStartDate,
@@ -162,37 +175,6 @@ export async function loadStudentDashboardData(
     nowMs,
     challenge.timezone
   );
-
-  // Deduplicated in-app alerts written deterministically by ID (never duplicates on refresh)
-  if (consistency.missedDays > 0 && consistency.firstMissedDay) {
-    const dedupId = `consistency_broken_${enrollmentId}_day${consistency.firstMissedDay}`;
-    if (!alertBundle.notifications.some((n) => n.id === dedupId)) {
-      await setDoc(doc(db, "notifications", uid, "items", dedupId), {
-        type: "consistency_broken",
-        title: "Consistency streak ended",
-        message: `Your consistency streak ended on Day ${consistency.firstMissedDay}. Previous submissions remain preserved in your profile.`,
-        resourceType: "enrollment",
-        resourceId: enrollmentId,
-        isRead: false,
-        readAt: null,
-        createdAt: serverTimestamp(),
-      });
-    }
-  } else if (goal?.verificationStatus === "approved" && activeWindow && !activeDaySubmission) {
-    const dedupId = `reminder_${enrollmentId}_${activeWindow.id}`;
-    if (!alertBundle.notifications.some((n) => n.id === dedupId)) {
-      await setDoc(doc(db, "notifications", uid, "items", dedupId), {
-        type: "pending_submission_reminder",
-        title: `Day ${activeWindow.dayNumber} submission window open`,
-        message: `Submit your Day ${activeWindow.dayNumber} personal goal progress, µLearn task, and LinkedIn post before midnight IST.`,
-        resourceType: "challenge_day",
-        resourceId: activeWindow.id,
-        isRead: false,
-        readAt: null,
-        createdAt: serverTimestamp(),
-      });
-    }
-  }
 
   return {
     challenge,
@@ -205,7 +187,95 @@ export async function loadStudentDashboardData(
     activeDaySubmission,
     nextWindow,
     submissions,
+    notifications,
+    announcements,
+  };
+}
+
+const sessionWrittenAlertIds = new Set<string>();
+
+/**
+ * Writes deterministic reminder/broken-streak alerts at most once per session
+ * and only when not already present in the student's notification feed.
+ */
+export async function ensureStudentDashboardAlerts(params: {
+  db: Firestore;
+  uid: string;
+  data: StudentDashboardData;
+}): Promise<boolean> {
+  const { db, uid, data } = params;
+  const { consistency, enrollmentId, goal, activeWindow, activeDaySubmission, notifications } =
+    data;
+
+  if (consistency.missedDays > 0 && consistency.firstMissedDay) {
+    const dedupId = `consistency_broken_${enrollmentId}_day${consistency.firstMissedDay}`;
+    if (
+      sessionWrittenAlertIds.has(dedupId) ||
+      notifications.some((n) => n.id === dedupId)
+    ) {
+      return false;
+    }
+    sessionWrittenAlertIds.add(dedupId);
+    await setDoc(doc(db, "notifications", uid, "items", dedupId), {
+      type: "consistency_broken",
+      title: "Consistency streak ended",
+      message: `Your consistency streak ended on Day ${consistency.firstMissedDay}. Previous submissions remain preserved in your profile.`,
+      resourceType: "enrollment",
+      resourceId: enrollmentId,
+      isRead: false,
+      readAt: null,
+      createdAt: serverTimestamp(),
+    });
+    return true;
+  }
+
+  if (goal?.verificationStatus === "approved" && activeWindow && !activeDaySubmission) {
+    const dedupId = `reminder_${enrollmentId}_${activeWindow.id}`;
+    if (
+      sessionWrittenAlertIds.has(dedupId) ||
+      notifications.some((n) => n.id === dedupId)
+    ) {
+      return false;
+    }
+    sessionWrittenAlertIds.add(dedupId);
+    await setDoc(doc(db, "notifications", uid, "items", dedupId), {
+      type: "pending_submission_reminder",
+      title: `Day ${activeWindow.dayNumber} submission window open`,
+      message: `Submit your Day ${activeWindow.dayNumber} personal goal progress, µLearn task, and LinkedIn post before midnight IST.`,
+      resourceType: "challenge_day",
+      resourceId: activeWindow.id,
+      isRead: false,
+      readAt: null,
+      createdAt: serverTimestamp(),
+    });
+    return true;
+  }
+
+  return false;
+}
+
+export async function loadStudentDashboardData(
+  db: Firestore,
+  uid: string
+): Promise<StudentDashboardData> {
+  const enrollmentId = `${PRIMARY_CHALLENGE_ID}_${uid}`;
+  const [{ challenge, schedule }, goal, submissions, alertBundle] = await Promise.all([
+    fetchChallengeAndSchedule(db),
+    fetchPersonalGoal(db, enrollmentId),
+    fetchStudentSubmissions(db, enrollmentId, uid),
+    fetchStudentNotifications(db, uid),
+  ]);
+
+  const data = buildStudentDashboardData({
+    challenge,
+    schedule,
+    enrollmentId,
+    goal,
+    submissions,
     notifications: alertBundle.notifications,
     announcements: alertBundle.announcements,
-  };
+  });
+
+  await ensureStudentDashboardAlerts({ db, uid, data });
+  return data;
 }

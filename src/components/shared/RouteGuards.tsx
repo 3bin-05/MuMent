@@ -3,7 +3,28 @@ import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
 import { WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StatePanel } from "@/components/shared/StatePanel";
-import { useAppAuth } from "@/providers/AuthProvider";
+import { useAppAuth, useOptionalAppAuth } from "@/providers/AuthProvider";
+
+export function AuthRouteWatcher() {
+  const { pathname } = useLocation();
+  const auth = useOptionalAppAuth();
+  const ensureInit = auth?.ensureAuthInitialized;
+
+  useEffect(() => {
+    if (
+      ensureInit &&
+      (pathname.startsWith("/login") ||
+        pathname.startsWith("/register") ||
+        pathname.startsWith("/onboarding") ||
+        pathname.startsWith("/student") ||
+        pathname.startsWith("/admin"))
+    ) {
+      ensureInit();
+    }
+  }, [ensureInit, pathname]);
+
+  return null;
+}
 
 export function OfflineBanner() {
   const [offline, setOffline] = useState(
@@ -93,7 +114,7 @@ export function RequireAdminRole() {
         <StatePanel
           variant="unauthorized"
           title="Administrator access required"
-          description="Your account does not hold administrator privileges in µMENT. Only verified µLearn SBC coordinators promoted via Turso can access this area."
+          description="Your account does not hold administrator privileges in µMENT. Only verified µLearn SBC coordinators promoted via Firebase Console can access this area."
           action={
             <Button asChild>
               <Link to="/student/dashboard">Go to Student Portal</Link>

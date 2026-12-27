@@ -16,6 +16,7 @@ import {
   writeBatch,
   type DocumentData,
   type Firestore,
+  type QueryConstraint,
   type QueryDocumentSnapshot,
 } from "firebase/firestore";
 import { findActiveSubmissionDay, generateChallengeSchedule } from "@shared/challenge-time";
@@ -34,8 +35,28 @@ import {
   PRIMARY_CHALLENGE_ID,
 } from "@/services/challenge.service";
 import { mapPersonalGoalDoc, type PersonalGoalDoc } from "@/services/goal.service";
-import { mapSubmissionDoc, type DailySubmissionDoc } from "@/services/submission.service";
-import type { ChallengeSummary, GoalVerificationStatus } from "@shared/types/domain";
+import {
+  computeProgressCounters,
+  mapProgressSummaryDoc,
+  PROGRESS_SCHEMA_VERSION,
+  type StudentProgressSummaryDoc,
+} from "@/services/progress.service";
+import {
+  fetchStudentSubmissions,
+  mapSubmissionDoc,
+  type DailySubmissionDoc,
+} from "@/services/submission.service";
+import type {
+  ChallengeDaySchedule,
+  ChallengeSummary,
+  GoalVerificationStatus,
+  SubmissionVerificationStatus,
+} from "@shared/types/domain";
+
+export interface ChallengeBundle {
+  challenge: ChallengeSummary;
+  schedule: ChallengeDaySchedule[];
+}
 
 export interface AdminParticipantRow {
   userId: string;
@@ -120,22 +141,69 @@ async function fetchBoundedSubmissions(
   return results;
 }
 
+async function resolveMissingStudentProfiles(
+  db: Firestore,
+  uids: string[]
+): Promise<Map<string, Record<string, unknown>>> {
+  const uniqueUids = Array.from(new Set(uids.filter(Boolean)));
+  const map = new Map<string, Record<string, unknown>>();
+  if (uniqueUids.length === 0) return map;
+
+  // Bounded parallel point lookups only for legacy records missing denormalized display fields
+  const chunkSize = 20;
+  for (let i = 0; i < uniqueUids.length; i += chunkSize) {
+    const slice = uniqueUids.slice(i, i + chunkSize);
+    const snaps = await Promise.all(slice.map((uid) => getDoc(doc(db, "studentProfiles", uid))));
+    for (const snap of snaps) {
+      if (snap.exists()) {
+        map.set(snap.id, snap.data() as Record<string, unknown>);
+      }
+    }
+  }
+  return map;
+}
+
 /**
  * Loads bounded participant aggregates for admin monitoring, consistency, eligibility, and reports.
+ * Uses compact `progress/{enrollmentId}` summaries overlaid with active `pending_review` submissions
+ * to avoid scanning thousands of historical verified/rejected submission documents.
+ * Automatically falls back to scanning submissions if historical records have not yet been backfilled.
  */
 export async function fetchAdminParticipantAggregates(
   db: Firestore,
-  maxParticipants = 600
+  options: {
+    maxParticipants?: number;
+    challengeBundle?: ChallengeBundle;
+    includeFullSubmissions?: boolean;
+  } = {}
 ): Promise<{
   challenge: ChallengeSummary;
   activeWindow: ReturnType<typeof findActiveSubmissionDay>;
-  schedule: Awaited<ReturnType<typeof fetchChallengeAndSchedule>>["schedule"];
+  schedule: ChallengeDaySchedule[];
   aggregates: AdminParticipantRow[];
   allSubmissions: DailySubmissionDoc[];
+  dailyTrend: Array<{
+    dayNumber: number;
+    submitted: number;
+    verified: number;
+    pending: number;
+    rejected: number;
+  }>;
+  summaryTotals: {
+    totalDailySubmissions: number;
+    verifiedSubmissions: number;
+    pendingReviewSubmissions: number;
+    rejectedSubmissions: number;
+    totalMulearnTasks: number;
+  };
+  usedFallbackScan: boolean;
 }> {
+  const maxParticipants = options.maxParticipants ?? 600;
+  const includeFullSubmissions = options.includeFullSubmissions ?? false;
   const nowMs = Date.now();
-  const [{ challenge, schedule }, profilesSnap, goalsSnap, allSubmissions] = await Promise.all([
-    fetchChallengeAndSchedule(db),
+
+  const [bundle, profilesSnap, goalsSnap, progressSnap] = await Promise.all([
+    options.challengeBundle ? Promise.resolve(options.challengeBundle) : fetchChallengeAndSchedule(db),
     getDocs(
       query(
         collection(db, "studentProfiles"),
@@ -144,21 +212,138 @@ export async function fetchAdminParticipantAggregates(
       )
     ),
     getDocs(query(collection(db, "personalGoals"), limit(maxParticipants))),
-    fetchBoundedSubmissions(db, 15000),
+    includeFullSubmissions
+      ? Promise.resolve(null)
+      : getDocs(query(collection(db, "progress"), limit(maxParticipants))),
   ]);
 
+  const { challenge, schedule } = bundle;
   const activeWindow = findActiveSubmissionDay(schedule, nowMs);
+  const dayNumberById = new Map(schedule.map((d) => [d.id, d.dayNumber]));
+
   const goalByEnrollment = new Map<string, PersonalGoalDoc>();
   for (const gDoc of goalsSnap.docs) {
     const g = mapPersonalGoalDoc(gDoc.id, gDoc.data() as Record<string, unknown>);
     goalByEnrollment.set(g.enrollmentId, g);
   }
 
-  const subsByEnrollment = new Map<string, DailySubmissionDoc[]>();
-  for (const sub of allSubmissions) {
-    const arr = subsByEnrollment.get(sub.enrollmentId) ?? [];
-    arr.push(sub);
-    subsByEnrollment.set(sub.enrollmentId, arr);
+  let usedFallbackScan = includeFullSubmissions;
+  let allSubmissions: DailySubmissionDoc[] = [];
+
+  // Map per-enrollment day statuses & task counts from either progress summaries or full scan
+  const dayStatusesByEnrollment = new Map<string, Record<string, SubmissionVerificationStatus>>();
+  const dayTaskCountsByEnrollment = new Map<string, Record<string, number>>();
+  const lastSubmittedByEnrollment = new Map<string, string | null>();
+
+  if (!includeFullSubmissions && progressSnap) {
+    const progressDocs = progressSnap.docs.map((d) =>
+      mapProgressSummaryDoc(d.id, d.data() as Record<string, unknown>)
+    );
+
+    if (progressDocs.length === 0 && profilesSnap.docs.length > 0) {
+      // Check cheaply whether historical verified/rejected submissions exist before backfill
+      try {
+        const reviewedCountSnap = await getCountFromServer(
+          query(collection(db, "submissions"), where("status", "in", ["verified", "rejected"]))
+        );
+        if (reviewedCountSnap.data().count > 0) {
+          usedFallbackScan = true;
+        }
+      } catch {
+        usedFallbackScan = true;
+      }
+    }
+
+    if (!usedFallbackScan) {
+      for (const prog of progressDocs) {
+        dayStatusesByEnrollment.set(prog.enrollmentId, { ...prog.dayStatuses });
+        dayTaskCountsByEnrollment.set(prog.enrollmentId, { ...prog.dayTaskCounts });
+        lastSubmittedByEnrollment.set(prog.enrollmentId, prog.lastSubmittedAt);
+      }
+
+      // Overlay currently pending submissions so unreviewed student entries stay live and accurate
+      const pendingSnap = await getDocs(
+        query(collection(db, "submissions"), where("status", "==", "pending_review"), limit(2000))
+      );
+      for (const pDoc of pendingSnap.docs) {
+        const sub = mapSubmissionDoc(pDoc.id, pDoc.data() as Record<string, unknown>);
+        const statusMap = dayStatusesByEnrollment.get(sub.enrollmentId) ?? {};
+        const countMap = dayTaskCountsByEnrollment.get(sub.enrollmentId) ?? {};
+        statusMap[sub.dayId] = "pending_review";
+        countMap[sub.dayId] = sub.muLearnTasks.length;
+        dayStatusesByEnrollment.set(sub.enrollmentId, statusMap);
+        dayTaskCountsByEnrollment.set(sub.enrollmentId, countMap);
+
+        const prevLast = lastSubmittedByEnrollment.get(sub.enrollmentId) ?? null;
+        if (!prevLast || sub.submittedAt > prevLast) {
+          lastSubmittedByEnrollment.set(sub.enrollmentId, sub.submittedAt);
+        }
+      }
+    }
+  }
+
+  if (usedFallbackScan) {
+    allSubmissions = await fetchBoundedSubmissions(db, 15000);
+    for (const sub of allSubmissions) {
+      const statusMap = dayStatusesByEnrollment.get(sub.enrollmentId) ?? {};
+      const countMap = dayTaskCountsByEnrollment.get(sub.enrollmentId) ?? {};
+      statusMap[sub.dayId] = sub.status;
+      countMap[sub.dayId] = sub.muLearnTasks.length;
+      dayStatusesByEnrollment.set(sub.enrollmentId, statusMap);
+      dayTaskCountsByEnrollment.set(sub.enrollmentId, countMap);
+
+      const prevLast = lastSubmittedByEnrollment.get(sub.enrollmentId) ?? null;
+      if (!prevLast || sub.submittedAt > prevLast) {
+        lastSubmittedByEnrollment.set(sub.enrollmentId, sub.submittedAt);
+      }
+    }
+  }
+
+  // Compute daily trends and summary totals from the compact per-enrollment day maps
+  const dayTrendsMap = new Map<
+    number,
+    { dayNumber: number; submitted: number; verified: number; pending: number; rejected: number }
+  >();
+  for (const d of schedule) {
+    dayTrendsMap.set(d.dayNumber, {
+      dayNumber: d.dayNumber,
+      submitted: 0,
+      verified: 0,
+      pending: 0,
+      rejected: 0,
+    });
+  }
+
+  let totalDailySubmissions = 0;
+  let verifiedSubmissions = 0;
+  let pendingReviewSubmissions = 0;
+  let rejectedSubmissions = 0;
+  let totalMulearnTasks = 0;
+
+  for (const [enrollmentId, statusMap] of dayStatusesByEnrollment.entries()) {
+    const countMap = dayTaskCountsByEnrollment.get(enrollmentId) ?? {};
+    for (const [dayId, status] of Object.entries(statusMap)) {
+      totalDailySubmissions += 1;
+      if (status === "verified") verifiedSubmissions += 1;
+      else if (status === "pending_review") pendingReviewSubmissions += 1;
+      else rejectedSubmissions += 1;
+      totalMulearnTasks += Math.max(0, countMap[dayId] ?? 0);
+
+      const dayNum = dayNumberById.get(dayId) ?? Number(dayId.replace(/\D+/g, ""));
+      if (!Number.isFinite(dayNum) || dayNum <= 0) continue;
+      const entry = dayTrendsMap.get(dayNum) ?? {
+        dayNumber: dayNum,
+        submitted: 0,
+        verified: 0,
+        pending: 0,
+        rejected: 0,
+      };
+      entry.submitted += 1;
+      if (status === "verified") entry.verified += 1;
+      else if (status === "pending_review") entry.pending += 1;
+      else entry.rejected += 1;
+      dayTrendsMap.set(dayNum, entry);
+    }
   }
 
   const aggregates: AdminParticipantRow[] = profilesSnap.docs.map((pDoc) => {
@@ -166,28 +351,27 @@ export async function fetchAdminParticipantAggregates(
     const uid = pDoc.id;
     const enrollmentId = `${challenge.id}_${uid}`;
     const goal = goalByEnrollment.get(enrollmentId) ?? null;
-    const eSubs = subsByEnrollment.get(enrollmentId) ?? [];
+    const statusMap = dayStatusesByEnrollment.get(enrollmentId) ?? {};
+    const countMap = dayTaskCountsByEnrollment.get(enrollmentId) ?? {};
+
+    const submissionInputs = Object.entries(statusMap).map(([dayId, status]) => ({
+      challengeDayId: dayId,
+      dayNumber: dayNumberById.get(dayId) ?? Number(dayId.replace(/\D+/g, "")),
+      verificationStatus: status,
+      taskCount: Math.max(0, countMap[dayId] ?? 0),
+    }));
 
     const consistency = evaluateParticipantConsistency({
       schedule,
-      submissions: eSubs.map((s) => ({
-        challengeDayId: s.dayId,
-        dayNumber: s.dayNumber,
-        verificationStatus: s.status,
-        taskCount: s.muLearnTasks.length,
-      })),
+      submissions: submissionInputs,
       goalStatus: goal?.verificationStatus ?? null,
       nowMs,
       timeZone: challenge.timezone,
     });
 
-    const lastSub = eSubs.reduce<string | null>(
-      (acc, cur) => (!acc || cur.submittedAt > acc ? cur.submittedAt : acc),
-      null
-    );
-
+    const lastSub = lastSubmittedByEnrollment.get(enrollmentId) ?? null;
     const submittedTodayOpenWindow = activeWindow
-      ? eSubs.some((s) => s.dayId === activeWindow.id)
+      ? Boolean(statusMap[activeWindow.id])
       : false;
 
     return {
@@ -222,44 +406,29 @@ export async function fetchAdminParticipantAggregates(
     };
   });
 
-  return { challenge, activeWindow, schedule, aggregates, allSubmissions };
+  return {
+    challenge,
+    activeWindow,
+    schedule,
+    aggregates,
+    allSubmissions,
+    dailyTrend: Array.from(dayTrendsMap.values()).sort((a, b) => a.dayNumber - b.dayNumber),
+    summaryTotals: {
+      totalDailySubmissions,
+      verifiedSubmissions,
+      pendingReviewSubmissions,
+      rejectedSubmissions,
+      totalMulearnTasks,
+    },
+    usedFallbackScan,
+  };
 }
 
-export async function fetchAdminOverview(db: Firestore) {
-  const [usersCountSnap, aggData] = await Promise.all([
-    getCountFromServer(collection(db, "users")),
-    fetchAdminParticipantAggregates(db),
-  ]);
-
-  const { challenge, activeWindow, schedule, aggregates, allSubmissions } = aggData;
-
-  const dayTrendsMap = new Map<
-    number,
-    { dayNumber: number; submitted: number; verified: number; pending: number; rejected: number }
-  >();
-  for (const d of schedule) {
-    dayTrendsMap.set(d.dayNumber, {
-      dayNumber: d.dayNumber,
-      submitted: 0,
-      verified: 0,
-      pending: 0,
-      rejected: 0,
-    });
-  }
-  for (const s of allSubmissions) {
-    const entry = dayTrendsMap.get(s.dayNumber) ?? {
-      dayNumber: s.dayNumber,
-      submitted: 0,
-      verified: 0,
-      pending: 0,
-      rejected: 0,
-    };
-    entry.submitted += 1;
-    if (s.status === "verified") entry.verified += 1;
-    else if (s.status === "pending_review") entry.pending += 1;
-    else entry.rejected += 1;
-    dayTrendsMap.set(s.dayNumber, entry);
-  }
+export function buildAdminOverviewFromAggregates(
+  usersCount: number,
+  aggData: Awaited<ReturnType<typeof fetchAdminParticipantAggregates>>
+) {
+  const { challenge, activeWindow, aggregates, dailyTrend, summaryTotals, usedFallbackScan } = aggData;
 
   const deptCounts = new Map<
     string,
@@ -279,13 +448,12 @@ export async function fetchAdminOverview(db: Firestore) {
     deptCounts.set(dept, row);
   }
 
-  const totalMulearnTasks = allSubmissions.reduce((acc, s) => acc + s.muLearnTasks.length, 0);
-
   return {
     challenge,
     activeWindow,
+    usedFallbackScan,
     summary: {
-      totalRegisteredUsers: usersCountSnap.data().count,
+      totalRegisteredUsers: usersCount,
       completedOnboarding: aggregates.length,
       goalsAwaitingApproval: aggregates.filter((a) => a.goalStatus === "pending_review").length,
       approvedGoals: aggregates.filter((a) => a.goalStatus === "approved").length,
@@ -302,20 +470,33 @@ export async function fetchAdminOverview(db: Firestore) {
       openWindowSubmissions: activeWindow
         ? aggregates.filter((a) => a.submittedTodayOpenWindow).length
         : 0,
-      totalDailySubmissions: allSubmissions.length,
-      verifiedSubmissions: allSubmissions.filter((s) => s.status === "verified").length,
-      pendingReviewSubmissions: allSubmissions.filter((s) => s.status === "pending_review").length,
-      rejectedSubmissions: allSubmissions.filter((s) => s.status === "rejected").length,
-      totalMulearnTasks,
+      totalDailySubmissions: summaryTotals.totalDailySubmissions,
+      verifiedSubmissions: summaryTotals.verifiedSubmissions,
+      pendingReviewSubmissions: summaryTotals.pendingReviewSubmissions,
+      rejectedSubmissions: summaryTotals.rejectedSubmissions,
+      totalMulearnTasks: summaryTotals.totalMulearnTasks,
     },
-    dailyTrend: Array.from(dayTrendsMap.values()),
+    dailyTrend,
     departmentBreakdown: Array.from(deptCounts.values()),
   };
 }
 
-export async function fetchAdminParticipantDetail(db: Firestore, uid: string) {
+export async function fetchAdminOverview(db: Firestore, challengeBundle?: ChallengeBundle) {
+  const [usersCountSnap, aggData] = await Promise.all([
+    getCountFromServer(collection(db, "users")),
+    fetchAdminParticipantAggregates(db, { challengeBundle }),
+  ]);
+
+  return buildAdminOverviewFromAggregates(usersCountSnap.data().count, aggData);
+}
+
+export async function fetchAdminParticipantDetail(
+  db: Firestore,
+  uid: string,
+  challengeBundle?: ChallengeBundle
+) {
   const [{ challenge, schedule }, userSnap, profileSnap] = await Promise.all([
-    fetchChallengeAndSchedule(db),
+    challengeBundle ? Promise.resolve(challengeBundle) : fetchChallengeAndSchedule(db),
     getDoc(doc(db, "users", uid)),
     getDoc(doc(db, "studentProfiles", uid)),
   ]);
@@ -390,34 +571,40 @@ export async function fetchAdminGoalsQueue(db: Firestore, statusFilter: string) 
       : query(
           collection(db, "personalGoals"),
           where("verificationStatus", "==", statusFilter),
+          orderBy("updatedAt", "asc"),
           limit(100)
         );
 
   const goalsSnap = await getDocs(q);
-  const profilesSnap = await getDocs(query(collection(db, "studentProfiles"), limit(600)));
-  const profileByUid = new Map<string, Record<string, unknown>>();
-  for (const d of profilesSnap.docs) {
-    profileByUid.set(d.id, d.data() as Record<string, unknown>);
-  }
+  const goals = goalsSnap.docs.map((gDoc) =>
+    mapPersonalGoalDoc(gDoc.id, gDoc.data() as Record<string, unknown>)
+  );
 
-  return goalsSnap.docs
-    .map((gDoc) => {
-      const goal = mapPersonalGoalDoc(gDoc.id, gDoc.data() as Record<string, unknown>);
-      const p = profileByUid.get(goal.uid);
-      return {
-        goal,
-        student: {
-          id: goal.uid,
-          fullName: typeof p?.["fullName"] === "string" ? p["fullName"] : null,
-          email: String(p?.["email"] ?? ""),
-          department: typeof p?.["department"] === "string" ? p["department"] : null,
-          division: typeof p?.["division"] === "string" ? p["division"] : null,
-          muId: typeof p?.["muId"] === "string" ? p["muId"] : null,
-          linkedinUrl: typeof p?.["linkedinUrl"] === "string" ? p["linkedinUrl"] : null,
-        },
-      };
-    })
-    .sort((a, b) => Date.parse(a.goal.updatedAt) - Date.parse(b.goal.updatedAt));
+  // Only fetch profiles for legacy goal docs missing denormalized display fields
+  const missingUids = goals
+    .filter((g) => !g.studentName && !g.studentMuId)
+    .map((g) => g.uid);
+  const profileByUid = await resolveMissingStudentProfiles(db, missingUids);
+
+  return goals.map((goal) => {
+    const p = profileByUid.get(goal.uid);
+    return {
+      goal,
+      student: {
+        id: goal.uid,
+        fullName:
+          goal.studentName ?? (typeof p?.["fullName"] === "string" ? p["fullName"] : null),
+        email: goal.studentEmail ?? String(p?.["email"] ?? ""),
+        department:
+          goal.studentDepartment ??
+          (typeof p?.["department"] === "string" ? p["department"] : null),
+        division:
+          goal.studentDivision ?? (typeof p?.["division"] === "string" ? p["division"] : null),
+        muId: goal.studentMuId ?? (typeof p?.["muId"] === "string" ? p["muId"] : null),
+        linkedinUrl: typeof p?.["linkedinUrl"] === "string" ? p["linkedinUrl"] : null,
+      },
+    };
+  });
 }
 
 export async function fetchAdminGoalDetail(db: Firestore, goalId: string) {
@@ -469,6 +656,9 @@ export async function reviewAdminGoal(params: {
       );
     }
 
+    const progressRef = doc(params.db, "progress", current.enrollmentId);
+    const progressSnap = await tx.get(progressRef);
+
     targetUid = current.uid;
     goalTitle = current.title;
     nextVersion = current.version + 1;
@@ -481,6 +671,37 @@ export async function reviewAdminGoal(params: {
       version: nextVersion,
       updatedAt: serverTimestamp(),
     });
+
+    if (progressSnap.exists()) {
+      tx.update(progressRef, {
+        goalStatus: input.decision,
+        goalTitle: current.title,
+        goalCategory: current.category,
+        lastReviewedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        schemaVersion: PROGRESS_SCHEMA_VERSION,
+      });
+    } else {
+      tx.set(progressRef, {
+        uid: current.uid,
+        challengeId: current.challengeId,
+        enrollmentId: current.enrollmentId,
+        goalStatus: input.decision,
+        goalTitle: current.title,
+        goalCategory: current.category,
+        submittedDays: 0,
+        verifiedDays: 0,
+        pendingReviewDays: 0,
+        rejectedDays: 0,
+        totalMulearnTasks: 0,
+        dayStatuses: {},
+        dayTaskCounts: {},
+        lastSubmittedAt: null,
+        lastReviewedAt: serverTimestamp(),
+        schemaVersion: PROGRESS_SCHEMA_VERSION,
+        updatedAt: serverTimestamp(),
+      });
+    }
 
     const logId = crypto.randomUUID();
     tx.set(doc(params.db, "verificationLogs", logId), {
@@ -536,9 +757,14 @@ export async function reviewAdminGoal(params: {
 
 export async function fetchAdminSubmissionsQueue(
   db: Firestore,
-  filters: { status: string; dayNumber?: number; search?: string }
+  filters: {
+    status: string;
+    dayNumber?: number;
+    pageSize?: number;
+  }
 ) {
-  const constraints = [];
+  const pageSize = Math.min(filters.pageSize ?? 100, 150);
+  const constraints: QueryConstraint[] = [];
   if (filters.status !== "all") {
     constraints.push(where("status", "==", filters.status));
   }
@@ -546,62 +772,64 @@ export async function fetchAdminSubmissionsQueue(
     constraints.push(where("dayNumber", "==", filters.dayNumber));
   }
 
-  const snap = await getDocs(
-    constraints.length > 0
-      ? query(collection(db, "submissions"), ...constraints, limit(250))
-      : query(collection(db, "submissions"), orderBy("submittedAt", "asc"), limit(150))
-  );
-  const profilesSnap = await getDocs(query(collection(db, "studentProfiles"), limit(600)));
-  const profileByUid = new Map<string, Record<string, unknown>>();
-  for (const d of profilesSnap.docs) {
-    profileByUid.set(d.id, d.data() as Record<string, unknown>);
+  // Matches existing composite indexes: (status, submittedAt) and (status, dayNumber, submittedAt)
+  if (filters.status !== "all" || !filters.dayNumber) {
+    constraints.push(orderBy("submittedAt", "asc"));
   }
+  constraints.push(limit(pageSize));
 
+  const snap = await getDocs(query(collection(db, "submissions"), ...constraints));
   const docs = snap.docs
     .map((d) => mapSubmissionDoc(d.id, d.data() as Record<string, unknown>))
-    .sort((a, b) => Date.parse(a.submittedAt) - Date.parse(b.submittedAt))
-    .slice(0, 150);
+    .sort((a, b) => Date.parse(a.submittedAt) - Date.parse(b.submittedAt));
+
+  // Only fetch profiles for legacy submission docs missing denormalized display fields
+  const missingUids = docs
+    .filter((s) => !s.studentName && !s.studentMuId)
+    .map((s) => s.uid);
+  const profileByUid = await resolveMissingStudentProfiles(db, missingUids);
+
   const urlCounts = new Map<string, number>();
   for (const s of docs) {
     const key = s.linkedinPostUrl.trim().toLowerCase();
     urlCounts.set(key, (urlCounts.get(key) ?? 0) + 1);
   }
 
-  const search = (filters.search || "").trim().toLowerCase();
-
-  return docs
-    .map((s) => {
-      const p = profileByUid.get(s.uid);
-      return {
-        submission: s,
-        student: {
-          id: s.uid,
-          fullName: typeof p?.["fullName"] === "string" ? p["fullName"] : null,
-          email: String(p?.["email"] ?? ""),
-          department: typeof p?.["department"] === "string" ? p["department"] : null,
-          division: typeof p?.["division"] === "string" ? p["division"] : null,
-          muId: typeof p?.["muId"] === "string" ? p["muId"] : null,
-        },
-        flags: {
-          duplicateLinkedinUrl: (urlCounts.get(s.linkedinPostUrl.trim().toLowerCase()) ?? 1) > 1,
-        },
-      };
-    })
-    .filter((row) => {
-      if (!search) return true;
-      const hay = `${row.student.fullName ?? ""} ${row.student.email} ${row.student.muId ?? ""}`.toLowerCase();
-      return hay.includes(search);
-    });
+  return docs.map((s) => {
+    const p = profileByUid.get(s.uid);
+    return {
+      submission: s,
+      student: {
+        id: s.uid,
+        fullName:
+          s.studentName ?? (typeof p?.["fullName"] === "string" ? p["fullName"] : null),
+        email: s.studentEmail ?? String(p?.["email"] ?? ""),
+        department:
+          s.studentDepartment ??
+          (typeof p?.["department"] === "string" ? p["department"] : null),
+        division:
+          s.studentDivision ?? (typeof p?.["division"] === "string" ? p["division"] : null),
+        muId: s.studentMuId ?? (typeof p?.["muId"] === "string" ? p["muId"] : null),
+      },
+      flags: {
+        duplicateLinkedinUrl: (urlCounts.get(s.linkedinPostUrl.trim().toLowerCase()) ?? 1) > 1,
+      },
+    };
+  });
 }
 
-export async function fetchAdminSubmissionDetail(db: Firestore, submissionId: string) {
+export async function fetchAdminSubmissionDetail(
+  db: Firestore,
+  submissionId: string,
+  challengeBundle?: ChallengeBundle
+) {
   const subSnap = await getDoc(doc(db, "submissions", submissionId));
   if (!subSnap.exists()) throw new Error("Submission not found.");
   const submission = mapSubmissionDoc(subSnap.id, subSnap.data() as Record<string, unknown>);
 
   const [{ challenge }, profileSnap, goalSnap, sameUrlSnap, nextPendingSnap, evSnaps] =
     await Promise.all([
-      fetchChallengeAndSchedule(db),
+      challengeBundle ? Promise.resolve(challengeBundle) : fetchChallengeAndSchedule(db),
       getDoc(doc(db, "studentProfiles", submission.uid)),
       getDoc(doc(db, "personalGoals", submission.enrollmentId)),
       getDocs(
@@ -694,8 +922,32 @@ export async function reviewAdminSubmission(params: {
   let dayNumber = 0;
   let nextVersion = input.version + 1;
 
+  // Pre-seed base progress map only when initializing a legacy student's progress doc for the first time
+  const preSubSnap = await getDoc(subRef);
+  if (!preSubSnap.exists()) throw new Error("Submission not found.");
+  const preCurrent = mapSubmissionDoc(preSubSnap.id, preSubSnap.data() as Record<string, unknown>);
+  const progressRef = doc(params.db, "progress", preCurrent.enrollmentId);
+  const existingProgressSnap = await getDoc(progressRef);
+
+  const seedDayStatuses: Record<string, SubmissionVerificationStatus> = {};
+  const seedDayTaskCounts: Record<string, number> = {};
+  let seedGoal: PersonalGoalDoc | null = null;
+  if (!existingProgressSnap.exists()) {
+    const [studentSubs, goalSnap] = await Promise.all([
+      fetchStudentSubmissions(params.db, preCurrent.enrollmentId, preCurrent.uid),
+      getDoc(doc(params.db, "personalGoals", preCurrent.enrollmentId)),
+    ]);
+    for (const s of studentSubs) {
+      seedDayStatuses[s.dayId] = s.status;
+      seedDayTaskCounts[s.dayId] = s.muLearnTasks.length;
+    }
+    seedGoal = goalSnap.exists()
+      ? mapPersonalGoalDoc(goalSnap.id, goalSnap.data() as Record<string, unknown>)
+      : null;
+  }
+
   await runTransaction(params.db, async (tx) => {
-    const snap = await tx.get(subRef);
+    const [snap, progSnap] = await Promise.all([tx.get(subRef), tx.get(progressRef)]);
     if (!snap.exists()) throw new Error("Submission not found.");
     const current = mapSubmissionDoc(snap.id, snap.data() as Record<string, unknown>);
     if (current.version !== input.version) {
@@ -718,6 +970,46 @@ export async function reviewAdminSubmission(params: {
       updatedAt: serverTimestamp(),
       version: nextVersion,
     });
+
+    const baseProgress: Partial<StudentProgressSummaryDoc> = progSnap.exists()
+      ? mapProgressSummaryDoc(progSnap.id, progSnap.data() as Record<string, unknown>)
+      : {
+          goalStatus: seedGoal?.verificationStatus ?? null,
+          goalTitle: seedGoal?.title ?? null,
+          goalCategory: seedGoal?.category ?? null,
+          dayStatuses: seedDayStatuses,
+          dayTaskCounts: seedDayTaskCounts,
+        };
+
+    const nextDayStatuses: Record<string, SubmissionVerificationStatus> = {
+      ...(baseProgress.dayStatuses ?? {}),
+      [current.dayId]: input.decision,
+    };
+    const nextDayTaskCounts: Record<string, number> = {
+      ...(baseProgress.dayTaskCounts ?? {}),
+      [current.dayId]: current.muLearnTasks.length,
+    };
+    const counters = computeProgressCounters(nextDayStatuses, nextDayTaskCounts);
+
+    tx.set(
+      progressRef,
+      {
+        uid: current.uid,
+        challengeId: current.challengeId,
+        enrollmentId: current.enrollmentId,
+        goalStatus: baseProgress.goalStatus ?? null,
+        goalTitle: baseProgress.goalTitle ?? null,
+        goalCategory: baseProgress.goalCategory ?? null,
+        ...counters,
+        dayStatuses: nextDayStatuses,
+        dayTaskCounts: nextDayTaskCounts,
+        lastSubmittedAt: baseProgress.lastSubmittedAt ?? current.submittedAt,
+        lastReviewedAt: serverTimestamp(),
+        schemaVersion: PROGRESS_SCHEMA_VERSION,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
 
     const logId = crypto.randomUUID();
     tx.set(doc(params.db, "verificationLogs", logId), {
@@ -778,7 +1070,9 @@ export async function generateExportDataset(
   adminEmail: string,
   scope: "participants" | "submissions"
 ): Promise<Array<Record<string, string | number>>> {
-  const { aggregates, allSubmissions, schedule } = await fetchAdminParticipantAggregates(db);
+  const { aggregates, allSubmissions, schedule } = await fetchAdminParticipantAggregates(db, {
+    includeFullSubmissions: scope === "submissions",
+  });
   const byUid = new Map(aggregates.map((a) => [a.userId, a]));
   const dayDateMap = new Map(schedule.map((d) => [d.id, d.activityDate]));
 

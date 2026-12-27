@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { collection, getCountFromServer } from "firebase/firestore";
 import {
   Bar,
   BarChart,
@@ -15,19 +16,36 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatePanel } from "@/components/shared/StatePanel";
 import { getFirestoreDb } from "@/lib/firebase/firestore";
-import { fetchAdminOverview } from "@/services/admin.service";
+import { QUERY_STALE_TIMES, queryKeys } from "@/lib/queryKeys";
+import { useAdminAggregates } from "@/hooks/useAdminAggregates";
+import { buildAdminOverviewFromAggregates } from "@/services/admin.service";
+import { PRIMARY_CHALLENGE_ID } from "@/services/challenge.service";
 
 export function AdminDashboardPage() {
-  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
-    queryKey: ["admin", "overview"],
+  const aggQuery = useAdminAggregates(PRIMARY_CHALLENGE_ID);
+  const usersCountQuery = useQuery({
+    queryKey: queryKeys.admin.overview(PRIMARY_CHALLENGE_ID),
     queryFn: async () => {
       const db = getFirestoreDb();
       if (!db) throw new Error("Firestore not initialized.");
-      return fetchAdminOverview(db);
+      const snap = await getCountFromServer(collection(db, "users"));
+      return snap.data().count;
     },
-    refetchInterval: () =>
-      typeof document !== "undefined" && document.visibilityState === "visible" ? 60_000 : false,
+    staleTime: QUERY_STALE_TIMES.ADMIN_AGGREGATES,
+    refetchOnWindowFocus: false,
   });
+
+  const isLoading = aggQuery.isLoading || usersCountQuery.isLoading;
+  const isError = aggQuery.isError || usersCountQuery.isError;
+  const error = aggQuery.error ?? usersCountQuery.error;
+  const isFetching = aggQuery.isFetching || usersCountQuery.isFetching;
+
+  const refetch = () => Promise.all([aggQuery.refetch(), usersCountQuery.refetch()]);
+
+  const data =
+    aggQuery.data && usersCountQuery.data !== undefined
+      ? buildAdminOverviewFromAggregates(usersCountQuery.data, aggQuery.data)
+      : undefined;
 
   if (isLoading) {
     return (

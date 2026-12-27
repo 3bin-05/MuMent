@@ -1,5 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { buildFallbackSchedule, defaultChallengeSummary } from "@/services/challenge.service";
+import { queryKeys } from "@/lib/queryKeys";
+import {
+  buildFallbackSchedule,
+  defaultChallengeSummary,
+} from "@/services/challenge.defaults";
 import type { ChallengeDaySchedule, ChallengeSummary } from "@shared/types/domain";
 
 export interface PublicChallengeResponse {
@@ -8,12 +12,12 @@ export interface PublicChallengeResponse {
 }
 
 /**
- * Public pages render statically with zero Firestore reads to preserve free-tier quotas
- * and guarantee availability during database/auth disruptions.
+ * Public pages render statically with zero Firestore reads (and zero Firestore SDK bytes)
+ * to preserve free-tier quotas and guarantee availability during database/auth disruptions.
  */
 export function usePublicChallenge() {
   return useQuery({
-    queryKey: ["public", "challenge", "static"],
+    queryKey: queryKeys.public.challengeStatic,
     queryFn: async (): Promise<PublicChallengeResponse> => ({
       challenge: defaultChallengeSummary(),
       schedule: buildFallbackSchedule(),

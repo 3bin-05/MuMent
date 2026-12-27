@@ -8,24 +8,55 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { onAuthStateChanged, type User as FirebaseUser } from "firebase/auth";
-import { collection, doc, getCountFromServer, onSnapshot, query, where } from "firebase/firestore";
+import type { User as FirebaseUser } from "firebase/auth";
 import { useQueryClient } from "@tanstack/react-query";
-import { getFirebaseAuth } from "@/lib/firebase/auth";
-import { getFirestoreDb } from "@/lib/firebase/firestore";
 import { isFirebaseConfigured, shouldUseFirebaseEmulators } from "@/lib/firebase/config";
-import {
-  checkGoogleRedirectResult,
-  ensureFirestoreUserDocument,
-  signInWithGoogleFlow,
-  signOutFromFirebase,
-  subscribeToOwnUserDocument,
-} from "@/services/auth.service";
-import { fetchChallengeAndSchedule, PRIMARY_CHALLENGE_ID } from "@/services/challenge.service";
-import { fetchPersonalGoal, type PersonalGoalDoc } from "@/services/goal.service";
-import { fetchStudentProfile } from "@/services/user.service";
+import { resetUserQueryCache } from "@/lib/queryClient";
+import { QUERY_STALE_TIMES, queryKeys } from "@/lib/queryKeys";
 import { clearUserDrafts } from "@/services/draftStorage";
+import type { PersonalGoalDoc } from "@/services/goal.service";
 import type { AppUser, ChallengeSummary, StudentProfile } from "@shared/types/domain";
+
+const SESSION_HINT_KEY = "ument_has_session";
+
+function isAuthRequiredPath(pathname: string): boolean {
+  return (
+    pathname.startsWith("/login") ||
+    pathname.startsWith("/register") ||
+    pathname.startsWith("/onboarding") ||
+    pathname.startsWith("/student") ||
+    pathname.startsWith("/admin")
+  );
+}
+
+function hasPersistedSessionHint(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    if (window.localStorage.getItem(SESSION_HINT_KEY) === "1") return true;
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith("firebase:authUser:")) {
+        return true;
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return false;
+}
+
+function setSessionHint(active: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (active) {
+      window.localStorage.setItem(SESSION_HINT_KEY, "1");
+    } else {
+      window.localStorage.removeItem(SESSION_HINT_KEY);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
 
 export interface AuthContextValue {
   firebaseUser: FirebaseUser | null;
@@ -41,6 +72,7 @@ export interface AuthContextValue {
   onboardingCompleted: boolean;
   authError: string | null;
   firebaseReady: boolean;
+  ensureAuthInitialized?: () => void;
   signIn: () => Promise<void>;
   signUp: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -54,60 +86,94 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const firebaseReady = isFirebaseConfigured() || shouldUseFirebaseEmulators();
 
+  const shouldInitInitially = useRef<boolean>(
+    firebaseReady &&
+      typeof window !== "undefined" &&
+      (isAuthRequiredPath(window.location.pathname) || hasPersistedSessionHint())
+  ).current;
+
+  const [authInitialized, setAuthInitialized] = useState<boolean>(shouldInitInitially);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [appUser, setAppUser] = useState<AppUser | null>(null);
   const [studentProfile, setStudentProfile] = useState<StudentProfile | null>(null);
   const [challenge, setChallenge] = useState<ChallengeSummary | null>(null);
   const [goal, setGoal] = useState<PersonalGoalDoc | null>(null);
   const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
-  const [isLoading, setIsLoading] = useState<boolean>(firebaseReady);
+  const [isLoading, setIsLoading] = useState<boolean>(shouldInitInitially);
   const [authError, setAuthError] = useState<string | null>(null);
 
   const prevRoleRef = useRef<string | null>(null);
+  const prevUidRef = useRef<string | null>(null);
+  const unsubRef = useRef<Array<() => void>>([]);
 
-  const loadSupplementalState = useCallback(async (uid: string) => {
-    const db = getFirestoreDb();
-    if (!db) return;
-
-    const [{ challenge: ch }, prof, g] = await Promise.all([
-      fetchChallengeAndSchedule(db),
-      fetchStudentProfile(db, uid),
-      fetchPersonalGoal(db, `${PRIMARY_CHALLENGE_ID}_${uid}`),
-    ]);
-
-    setChallenge(ch);
-    setStudentProfile(prof);
-    setGoal(g);
-
-    try {
-      const unreadSnap = await getCountFromServer(
-        query(collection(db, "notifications", uid, "items"), where("isRead", "==", false))
-      );
-      setUnreadNotificationCount(unreadSnap.data().count);
-    } catch {
-      setUnreadNotificationCount(0);
+  const clearSupplementalListeners = useCallback(() => {
+    for (const unsub of unsubRef.current) {
+      unsub();
     }
+    unsubRef.current = [];
   }, []);
 
-  useEffect(() => {
-    const auth = getFirebaseAuth();
-    const db = getFirestoreDb();
+  const ensureAuthInitialized = useCallback(() => {
+    if (!firebaseReady) return;
+    setAuthInitialized((prev) => {
+      if (!prev) {
+        setIsLoading(true);
+      }
+      return true;
+    });
+  }, [firebaseReady]);
 
-    if (!auth || !db) {
-      setIsLoading(false);
+  const loadSupplementalState = useCallback(
+    async (uid: string) => {
+      const [{ getFirestoreDb }, challengeMod, userMod, goalMod] = await Promise.all([
+        import("@/lib/firebase/firestore"),
+        import("@/services/challenge.service"),
+        import("@/services/user.service"),
+        import("@/services/goal.service"),
+      ]);
+      const db = getFirestoreDb();
+      if (!db) return;
+
+      const challengeId = challengeMod.PRIMARY_CHALLENGE_ID;
+      const enrollmentId = `${challengeId}_${uid}`;
+
+      const [challengeBundle, prof, g] = await Promise.all([
+        queryClient.fetchQuery({
+          queryKey: queryKeys.challenge.schedule(challengeId),
+          queryFn: () => challengeMod.fetchChallengeAndSchedule(db),
+          staleTime: QUERY_STALE_TIMES.CHALLENGE_SCHEDULE,
+        }),
+        queryClient.fetchQuery({
+          queryKey: queryKeys.student.profile(uid),
+          queryFn: () => userMod.fetchStudentProfile(db, uid),
+          staleTime: QUERY_STALE_TIMES.STUDENT_PROFILE,
+        }),
+        queryClient.fetchQuery({
+          queryKey: queryKeys.student.goal(uid, enrollmentId),
+          queryFn: () => goalMod.fetchPersonalGoal(db, enrollmentId),
+          staleTime: QUERY_STALE_TIMES.PERSONAL_GOAL,
+        }),
+      ]);
+
+      setChallenge(challengeBundle.challenge);
+      setStudentProfile(prof);
+      setGoal(g);
+    },
+    [queryClient]
+  );
+
+  useEffect(() => {
+    if (!authInitialized || !firebaseReady) {
       return;
     }
 
+    let cancelled = false;
+    let unsubscribeAuth: (() => void) | null = null;
     let unsubscribeUserDoc: (() => void) | null = null;
     let unsubscribeProfileDoc: (() => void) | null = null;
     let unsubscribeUnread: (() => void) | null = null;
 
-    // Handle redirect sign-in result cleanly on mount
-    void checkGoogleRedirectResult(auth).catch((err) => {
-      setAuthError(err instanceof Error ? err.message : "Google redirect sign-in failed.");
-    });
-
-    const unsubscribeAuth = onAuthStateChanged(auth, async (fbUser) => {
+    const cleanupUserListeners = () => {
       if (unsubscribeUserDoc) {
         unsubscribeUserDoc();
         unsubscribeUserDoc = null;
@@ -120,97 +186,182 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
         unsubscribeUnread();
         unsubscribeUnread = null;
       }
+      clearSupplementalListeners();
+    };
 
-      if (!fbUser) {
-        setFirebaseUser(null);
-        setAppUser(null);
-        setStudentProfile(null);
-        setGoal(null);
-        setUnreadNotificationCount(0);
-        prevRoleRef.current = null;
+    void (async () => {
+      const [
+        { onAuthStateChanged },
+        { collection, doc, limit, onSnapshot, query, where },
+        { getFirebaseAuth },
+        { getFirestoreDb },
+        authService,
+        userService,
+      ] = await Promise.all([
+        import("firebase/auth"),
+        import("firebase/firestore"),
+        import("@/lib/firebase/auth"),
+        import("@/lib/firebase/firestore"),
+        import("@/services/auth.service"),
+        import("@/services/user.service"),
+      ]);
+
+      if (cancelled) return;
+
+      const auth = getFirebaseAuth();
+      const db = getFirestoreDb();
+
+      if (!auth || !db) {
         setIsLoading(false);
         return;
       }
 
-      setIsLoading(true);
-      setFirebaseUser(fbUser);
+      // Handle redirect sign-in result cleanly on mount
+      void authService.checkGoogleRedirectResult(auth).catch((err) => {
+        if (!cancelled) {
+          setAuthError(err instanceof Error ? err.message : "Google redirect sign-in failed.");
+        }
+      });
 
-      try {
-        const ensured = await ensureFirestoreUserDocument(db, fbUser);
-        setAppUser(ensured);
-        prevRoleRef.current = ensured.role;
-        setAuthError(null);
+      unsubscribeAuth = onAuthStateChanged(auth, async (fbUser) => {
+        cleanupUserListeners();
+        if (cancelled) return;
 
-        await loadSupplementalState(fbUser.uid);
-
-        // Single narrowly scoped real-time listener on own user document for role/status updates
-        unsubscribeUserDoc = subscribeToOwnUserDocument(
-          db,
-          fbUser.uid,
-          (updatedUser) => {
-            if (!updatedUser) return;
-            if (updatedUser.accountStatus === "disabled") {
-              setAuthError(
-                "Your µMENT account has been disabled. Contact µLearn SBC coordinators."
-              );
-              setAppUser(null);
-              queryClient.clear();
-              return;
-            }
-            if (prevRoleRef.current && prevRoleRef.current !== updatedUser.role) {
-              queryClient.clear();
-            }
-            prevRoleRef.current = updatedUser.role;
-            setAppUser(updatedUser);
-          },
-          (err) => {
-            setAuthError(err.message);
+        if (!fbUser) {
+          const previousUid = prevUidRef.current;
+          prevUidRef.current = null;
+          prevRoleRef.current = null;
+          setSessionHint(false);
+          if (previousUid) {
+            await resetUserQueryCache(queryClient);
           }
-        );
+          setFirebaseUser(null);
+          setAppUser(null);
+          setStudentProfile(null);
+          setGoal(null);
+          setUnreadNotificationCount(0);
+          setIsLoading(false);
+          return;
+        }
 
-        let initProfileSnap = false;
-        unsubscribeProfileDoc = onSnapshot(
-          doc(db, "studentProfiles", fbUser.uid),
-          () => {
-            if (!initProfileSnap) {
-              initProfileSnap = true;
-              return;
-            }
-            void fetchStudentProfile(db, fbUser.uid).then((prof) => {
-              if (prof) setStudentProfile(prof);
-            });
-          },
-          () => {},
-        );
+        // If a different user signs into the same browser tab, wipe prior cached user data first
+        if (prevUidRef.current && prevUidRef.current !== fbUser.uid) {
+          await resetUserQueryCache(queryClient);
+        }
 
-        let initUnreadSnap = false;
-        unsubscribeUnread = onSnapshot(
-          query(collection(db, "notifications", fbUser.uid, "items"), where("isRead", "==", false)),
-          (snap) => {
-            if (!initUnreadSnap) {
-              initUnreadSnap = true;
+        setIsLoading(true);
+        setFirebaseUser(fbUser);
+        prevUidRef.current = fbUser.uid;
+        setSessionHint(true);
+
+        try {
+          const ensured = await authService.ensureFirestoreUserDocument(db, fbUser);
+          if (cancelled) return;
+
+          setAppUser(ensured);
+          prevRoleRef.current = ensured.role;
+          setAuthError(null);
+
+          await loadSupplementalState(fbUser.uid);
+          if (cancelled) return;
+
+          // Single narrowly scoped real-time listener on own user document for role/status updates
+          unsubscribeUserDoc = authService.subscribeToOwnUserDocument(
+            db,
+            fbUser.uid,
+            (updatedUser) => {
+              if (!updatedUser || cancelled) return;
+              if (updatedUser.accountStatus === "disabled") {
+                setAuthError(
+                  "Your µMENT account has been disabled. Contact µLearn SBC coordinators."
+                );
+                setAppUser(null);
+                setSessionHint(false);
+                void resetUserQueryCache(queryClient);
+                return;
+              }
+              if (prevRoleRef.current && prevRoleRef.current !== updatedUser.role) {
+                void resetUserQueryCache(queryClient);
+              }
+              prevRoleRef.current = updatedUser.role;
+              setAppUser(updatedUser);
+            },
+            (err) => {
+              if (!cancelled) setAuthError(err.message);
             }
-            setUnreadNotificationCount(snap.size);
-          },
-          () => {},
-        );
-      } catch (err) {
-        setAuthError(err instanceof Error ? err.message : "Failed to load user profile.");
-        setAppUser(null);
-      } finally {
+          );
+
+          // Only attach profile & unread notification listeners for active non-admin onboarded students
+          if (ensured.role !== "admin" && ensured.onboardingCompleted) {
+            unsubscribeProfileDoc = onSnapshot(
+              doc(db, "studentProfiles", fbUser.uid),
+              (snap) => {
+                if (cancelled || !snap.exists()) return;
+                // Map snapshot directly without issuing a redundant getDoc()
+                const mapped = userService.mapStudentProfileDoc(
+                  snap.id,
+                  snap.data() as Record<string, unknown>
+                );
+                setStudentProfile(mapped);
+                queryClient.setQueryData(queryKeys.student.profile(fbUser.uid), mapped);
+              },
+              () => {}
+            );
+
+            // Capped at 20 unread items (UI badge displays "9+" above 9) — replaces duplicate getCountFromServer
+            unsubscribeUnread = onSnapshot(
+              query(
+                collection(db, "notifications", fbUser.uid, "items"),
+                where("isRead", "==", false),
+                limit(20)
+              ),
+              (snap) => {
+                if (cancelled) return;
+                setUnreadNotificationCount((prev) => {
+                  if (snap.size > prev) {
+                    void queryClient.invalidateQueries({
+                      queryKey: queryKeys.student.notifications(fbUser.uid),
+                    });
+                  }
+                  return snap.size;
+                });
+              },
+              () => {}
+            );
+          } else {
+            setUnreadNotificationCount(0);
+          }
+        } catch (err) {
+          if (!cancelled) {
+            setAuthError(err instanceof Error ? err.message : "Failed to load user profile.");
+            setAppUser(null);
+          }
+        } finally {
+          if (!cancelled) {
+            setIsLoading(false);
+          }
+        }
+      });
+    })().catch((err) => {
+      if (!cancelled) {
+        setAuthError(err instanceof Error ? err.message : "Failed to initialize authentication.");
         setIsLoading(false);
       }
     });
 
     return () => {
-      unsubscribeAuth();
-      if (unsubscribeUserDoc) unsubscribeUserDoc();
-      if (unsubscribeProfileDoc) unsubscribeProfileDoc();
-      if (unsubscribeUnread) unsubscribeUnread();
+      cancelled = true;
+      if (unsubscribeAuth) unsubscribeAuth();
+      cleanupUserListeners();
     };
-  }, [loadSupplementalState, queryClient]);
+  }, [authInitialized, clearSupplementalListeners, firebaseReady, loadSupplementalState, queryClient]);
 
   const signIn = useCallback(async () => {
+    ensureAuthInitialized();
+    const [{ getFirebaseAuth }, { signInWithGoogleFlow }] = await Promise.all([
+      import("@/lib/firebase/auth"),
+      import("@/services/auth.service"),
+    ]);
     const auth = getFirebaseAuth();
     if (!auth) {
       setAuthError("Firebase Authentication is not configured in this environment.");
@@ -222,7 +373,7 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : "Google sign-in failed.");
     }
-  }, []);
+  }, [ensureAuthInitialized]);
 
   const signUp = signIn;
 
@@ -231,23 +382,40 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
     if (uid) {
       clearUserDrafts(uid);
     }
-    queryClient.clear();
+    clearSupplementalListeners();
+    setSessionHint(false);
+    prevRoleRef.current = null;
+    prevUidRef.current = null;
+    await resetUserQueryCache(queryClient);
     setAppUser(null);
     setStudentProfile(null);
     setGoal(null);
     setUnreadNotificationCount(0);
-    prevRoleRef.current = null;
 
-    const auth = getFirebaseAuth();
-    if (auth) {
-      await signOutFromFirebase(auth);
+    if (authInitialized) {
+      const [{ getFirebaseAuth }, { signOutFromFirebase }] = await Promise.all([
+        import("@/lib/firebase/auth"),
+        import("@/services/auth.service"),
+      ]);
+      const auth = getFirebaseAuth();
+      if (auth) {
+        await signOutFromFirebase(auth);
+      }
     }
-  }, [appUser?.id, queryClient]);
+  }, [appUser?.id, authInitialized, clearSupplementalListeners, queryClient]);
 
   const refreshSession = useCallback(async () => {
     if (!firebaseUser) return;
+    const challengeMod = await import("@/services/challenge.service");
+    const enrollmentId = `${challengeMod.PRIMARY_CHALLENGE_ID}_${firebaseUser.uid}`;
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.student.profile(firebaseUser.uid) }),
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.student.goal(firebaseUser.uid, enrollmentId),
+      }),
+    ]);
     await loadSupplementalState(firebaseUser.uid);
-  }, [firebaseUser, loadSupplementalState]);
+  }, [firebaseUser, loadSupplementalState, queryClient]);
 
   const getAccessToken = useCallback(async (): Promise<string | null> => {
     if (!firebaseUser) return null;
@@ -269,6 +437,7 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
       onboardingCompleted: Boolean(appUser?.onboardingCompleted),
       authError,
       firebaseReady,
+      ensureAuthInitialized,
       signIn,
       signUp,
       signOut,
@@ -285,6 +454,7 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
       isLoading,
       authError,
       firebaseReady,
+      ensureAuthInitialized,
       signIn,
       signUp,
       signOut,

@@ -11,6 +11,7 @@ import {
 } from "firebase/firestore";
 import { personalGoalSchema } from "@shared/validation/schemas";
 import { PRIMARY_CHALLENGE_ID } from "@/services/challenge.service";
+import type { StudentDisplaySnapshot } from "@/services/progress.service";
 import type { GoalVerificationStatus } from "@shared/types/domain";
 
 export interface GoalRevisionRecord {
@@ -40,6 +41,12 @@ export interface PersonalGoalDoc {
   revisions: GoalRevisionRecord[];
   createdAt: string;
   updatedAt: string;
+  /** Display-only denormalized snapshot to avoid scanning all studentProfiles in admin queues. */
+  studentName?: string | null;
+  studentEmail?: string | null;
+  studentMuId?: string | null;
+  studentDepartment?: string | null;
+  studentDivision?: string | null;
 }
 
 function toIso(val: unknown): string {
@@ -78,6 +85,11 @@ export function mapPersonalGoalDoc(id: string, d: Record<string, unknown>): Pers
     }),
     createdAt: toIso(d["createdAt"]),
     updatedAt: toIso(d["updatedAt"]),
+    studentName: typeof d["studentName"] === "string" ? d["studentName"] : null,
+    studentEmail: typeof d["studentEmail"] === "string" ? d["studentEmail"] : null,
+    studentMuId: typeof d["studentMuId"] === "string" ? d["studentMuId"] : null,
+    studentDepartment: typeof d["studentDepartment"] === "string" ? d["studentDepartment"] : null,
+    studentDivision: typeof d["studentDivision"] === "string" ? d["studentDivision"] : null,
   };
 }
 
@@ -109,6 +121,7 @@ export async function createPersonalGoal(params: {
   uid: string;
   enrollmentId: string;
   input: unknown;
+  studentDisplay?: StudentDisplaySnapshot;
 }): Promise<PersonalGoalDoc> {
   const parsed = personalGoalSchema.safeParse(params.input);
   if (!parsed.success) {
@@ -149,6 +162,15 @@ export async function createPersonalGoal(params: {
       approvedAt: null,
       version: 1,
       revisions: [rev],
+      ...(params.studentDisplay
+        ? {
+            studentName: params.studentDisplay.studentName ?? null,
+            studentEmail: params.studentDisplay.studentEmail ?? null,
+            studentMuId: params.studentDisplay.studentMuId ?? null,
+            studentDepartment: params.studentDisplay.studentDepartment ?? null,
+            studentDivision: params.studentDisplay.studentDivision ?? null,
+          }
+        : {}),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -177,6 +199,7 @@ export async function revisePersonalGoal(params: {
   uid: string;
   enrollmentId: string;
   input: unknown;
+  studentDisplay?: StudentDisplaySnapshot;
 }): Promise<PersonalGoalDoc> {
   const parsed = personalGoalSchema.safeParse(params.input);
   if (!parsed.success) {
@@ -219,6 +242,15 @@ export async function revisePersonalGoal(params: {
       approvedAt: null,
       version: nextVersion,
       revisions: [newRev, ...existing.revisions].slice(0, 15),
+      ...(params.studentDisplay
+        ? {
+            studentName: params.studentDisplay.studentName ?? null,
+            studentEmail: params.studentDisplay.studentEmail ?? null,
+            studentMuId: params.studentDisplay.studentMuId ?? null,
+            studentDepartment: params.studentDisplay.studentDepartment ?? null,
+            studentDivision: params.studentDisplay.studentDivision ?? null,
+          }
+        : {}),
       updatedAt: serverTimestamp(),
     });
   });

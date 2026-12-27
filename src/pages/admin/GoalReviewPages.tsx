@@ -18,7 +18,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatePanel } from "@/components/shared/StatePanel";
 import { VerificationStatusBadge } from "@/components/shared/StatusBadge";
 import { getFirestoreDb } from "@/lib/firebase/firestore";
+import { QUERY_STALE_TIMES, queryKeys } from "@/lib/queryKeys";
 import { useAppAuth } from "@/providers/AuthProvider";
+import { PRIMARY_CHALLENGE_ID } from "@/services/challenge.service";
 import {
   fetchAdminGoalDetail,
   fetchAdminGoalsQueue,
@@ -29,12 +31,13 @@ export function AdminGoalsQueuePage() {
   const [statusFilter, setStatusFilter] = useState("pending_review");
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["admin", "goals", statusFilter],
+    queryKey: queryKeys.admin.goalsQueue(statusFilter),
     queryFn: async () => {
       const db = getFirestoreDb();
       if (!db) throw new Error("Firestore not initialized.");
       return fetchAdminGoalsQueue(db, statusFilter);
     },
+    staleTime: QUERY_STALE_TIMES.ADMIN_QUEUE,
   });
 
   return (
@@ -114,13 +117,14 @@ export function AdminGoalDetailPage() {
   const navigate = useNavigate();
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["admin", "goal", id],
+    queryKey: queryKeys.admin.goalDetail(id ?? ""),
     queryFn: async () => {
       const db = getFirestoreDb();
       if (!db || !id) throw new Error("Missing goal ID.");
       return fetchAdminGoalDetail(db, id);
     },
     enabled: Boolean(id),
+    staleTime: QUERY_STALE_TIMES.ADMIN_QUEUE,
   });
 
   const [remarks, setRemarks] = useState("");
@@ -160,7 +164,16 @@ export function AdminGoalDetailPage() {
           version: goal.version,
         },
       });
-      await queryClient.invalidateQueries({ queryKey: ["admin"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin", "goals"] }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.admin.goalDetail(goal.id) }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.admin.aggregates(PRIMARY_CHALLENGE_ID),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.admin.participantDetail(goal.uid),
+        }),
+      ]);
       toast.success(decision === "approved" ? "Personal goal approved." : "Personal goal rejected.");
       navigate("/admin/goals");
     } catch (err) {

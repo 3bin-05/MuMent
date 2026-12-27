@@ -36,6 +36,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatePanel } from "@/components/shared/StatePanel";
 import { EligibilityBadge } from "@/components/shared/StatusBadge";
 import { getFirestoreDb } from "@/lib/firebase/firestore";
+import { queryKeys } from "@/lib/queryKeys";
 import { useStudentDashboard } from "@/hooks/useStudentDashboard";
 import { useAppAuth } from "@/providers/AuthProvider";
 import { uploadMediaToCloudinary } from "@/services/cloudinary.service";
@@ -321,7 +322,7 @@ function groupNotificationsByIstDate(
 }
 
 export function NotificationsPage() {
-  const { user, refreshSession } = useAppAuth();
+  const { user } = useAppAuth();
   const queryClient = useQueryClient();
   const dash = useStudentDashboard();
 
@@ -335,8 +336,11 @@ export function NotificationsPage() {
     if (!db || !user?.id) return;
     try {
       await markStudentNotificationRead(db, user.id, id);
-      await queryClient.invalidateQueries({ queryKey: ["student"] });
-      await refreshSession();
+      queryClient.setQueryData(
+        queryKeys.student.notifications(user.id),
+        (prev: StudentNotificationItem[] | undefined) =>
+          (prev ?? []).map((item) => (item.id === id ? { ...item, isRead: true } : item))
+      );
     } catch {
       toast.error("Could not update notification status.");
     }
@@ -350,8 +354,14 @@ export function NotificationsPage() {
       await Promise.all(
         unreadItems.map((item) => markStudentNotificationRead(db, user.id, item.id)),
       );
-      await queryClient.invalidateQueries({ queryKey: ["student"] });
-      await refreshSession();
+      const unreadIds = new Set(unreadItems.map((i) => i.id));
+      queryClient.setQueryData(
+        queryKeys.student.notifications(user.id),
+        (prev: StudentNotificationItem[] | undefined) =>
+          (prev ?? []).map((item) =>
+            unreadIds.has(item.id) ? { ...item, isRead: true } : item
+          )
+      );
       toast.success("All notifications marked as read.");
     } catch {
       toast.error("Could not mark all notifications as read.");

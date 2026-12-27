@@ -1,157 +1,154 @@
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
 import {
+  AuthRouteWatcher,
   OfflineBanner,
   RequireAdminRole,
   RequireAuth,
   RequireStudentOnboarded,
 } from "@/components/shared/RouteGuards";
 import { AppAuthProvider } from "@/providers/AuthProvider";
-import { PublicLayout } from "@/layouts/PublicLayout";
+import { createAppQueryClient } from "@/lib/queryClient";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { HomePage } from "@/pages/public/HomePage";
 
 // Lazy-loaded secondary public, auth, and authenticated portal bundles
-const AuderePage = lazy(() =>
+const PublicLayout = lazyWithRetry(() =>
+  import("@/layouts/PublicLayout").then((m) => ({ default: m.PublicLayout }))
+);
+const AuderePage = lazyWithRetry(() =>
   import("@/pages/public/AuderePage").then((m) => ({ default: m.AuderePage }))
 );
-const AboutPage = lazy(() =>
+const AboutPage = lazyWithRetry(() =>
   import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.AboutPage }))
 );
-const HowItWorksPage = lazy(() =>
+const HowItWorksPage = lazyWithRetry(() =>
   import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.HowItWorksPage }))
 );
-const RulesPage = lazy(() =>
+const RulesPage = lazyWithRetry(() =>
   import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.RulesPage }))
 );
-const FaqPage = lazy(() =>
+const FaqPage = lazyWithRetry(() =>
   import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.FaqPage }))
 );
-const PrivacyPage = lazy(() =>
+const PrivacyPage = lazyWithRetry(() =>
   import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.PrivacyPage }))
 );
-const TermsPage = lazy(() =>
+const TermsPage = lazyWithRetry(() =>
   import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.TermsPage }))
 );
-const ContactPage = lazy(() =>
+const ContactPage = lazyWithRetry(() =>
   import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.ContactPage }))
 );
-const StatusPage = lazy(() =>
+const StatusPage = lazyWithRetry(() =>
   import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.StatusPage }))
 );
-const NotFoundPage = lazy(() =>
+const NotFoundPage = lazyWithRetry(() =>
   import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.NotFoundPage }))
 );
-const AuthEntryPage = lazy(() =>
+const AuthEntryPage = lazyWithRetry(() =>
   import("@/pages/authentication/AuthEntryPage").then((m) => ({ default: m.AuthEntryPage }))
 );
-const OnboardingPage = lazy(() =>
+const OnboardingPage = lazyWithRetry(() =>
   import("@/pages/student/OnboardingPage").then((m) => ({ default: m.OnboardingPage }))
 );
-const StudentLayout = lazy(() =>
+const StudentLayout = lazyWithRetry(() =>
   import("@/layouts/StudentLayout").then((m) => ({ default: m.StudentLayout }))
 );
-const StudentDashboardPage = lazy(() =>
+const StudentDashboardPage = lazyWithRetry(() =>
   import("@/pages/student/StudentDashboardPage").then((m) => ({ default: m.StudentDashboardPage }))
 );
-const PersonalGoalPage = lazy(() =>
+const PersonalGoalPage = lazyWithRetry(() =>
   import("@/pages/student/PersonalGoalPage").then((m) => ({ default: m.PersonalGoalPage }))
 );
-const DailySubmitPage = lazy(() =>
+const DailySubmitPage = lazyWithRetry(() =>
   import("@/pages/student/DailySubmitPage").then((m) => ({ default: m.DailySubmitPage }))
 );
-const CalendarPage = lazy(() =>
+const CalendarPage = lazyWithRetry(() =>
   import("@/pages/student/ProfileAndHistoryPages").then((m) => ({ default: m.CalendarPage }))
 );
-const SubmissionsHistoryPage = lazy(() =>
+const SubmissionsHistoryPage = lazyWithRetry(() =>
   import("@/pages/student/ProfileAndHistoryPages").then((m) => ({
     default: m.SubmissionsHistoryPage,
   }))
 );
-const SubmissionDetailPage = lazy(() =>
+const SubmissionDetailPage = lazyWithRetry(() =>
   import("@/pages/student/ProfileAndHistoryPages").then((m) => ({
     default: m.SubmissionDetailPage,
   }))
 );
-const ProfilePage = lazy(() =>
+const ProfilePage = lazyWithRetry(() =>
   import("@/pages/student/ProfileAndHistoryPages").then((m) => ({ default: m.ProfilePage }))
 );
-const ProfileEditPage = lazy(() =>
+const ProfileEditPage = lazyWithRetry(() =>
   import("@/pages/student/UtilityPages").then((m) => ({ default: m.ProfileEditPage }))
 );
-const NotificationsPage = lazy(() =>
+const NotificationsPage = lazyWithRetry(() =>
   import("@/pages/student/UtilityPages").then((m) => ({ default: m.NotificationsPage }))
 );
-const ResultPage = lazy(() =>
+const ResultPage = lazyWithRetry(() =>
   import("@/pages/student/UtilityPages").then((m) => ({ default: m.ResultPage }))
 );
-const SettingsPage = lazy(() =>
+const SettingsPage = lazyWithRetry(() =>
   import("@/pages/student/UtilityPages").then((m) => ({ default: m.SettingsPage }))
 );
 
-const AdminLayout = lazy(() =>
+const AdminLayout = lazyWithRetry(() =>
   import("@/layouts/AdminLayout").then((m) => ({ default: m.AdminLayout }))
 );
-const AdminDashboardPage = lazy(() =>
+const AdminDashboardPage = lazyWithRetry(() =>
   import("@/pages/admin/AdminDashboardPage").then((m) => ({ default: m.AdminDashboardPage }))
 );
-const AdminParticipantsPage = lazy(() =>
+const AdminParticipantsPage = lazyWithRetry(() =>
   import("@/pages/admin/ParticipantsPages").then((m) => ({ default: m.AdminParticipantsPage }))
 );
-const AdminParticipantDetailPage = lazy(() =>
+const AdminParticipantDetailPage = lazyWithRetry(() =>
   import("@/pages/admin/ParticipantsPages").then((m) => ({
     default: m.AdminParticipantDetailPage,
   }))
 );
-const AdminGoalsQueuePage = lazy(() =>
+const AdminGoalsQueuePage = lazyWithRetry(() =>
   import("@/pages/admin/GoalReviewPages").then((m) => ({ default: m.AdminGoalsQueuePage }))
 );
-const AdminGoalDetailPage = lazy(() =>
+const AdminGoalDetailPage = lazyWithRetry(() =>
   import("@/pages/admin/GoalReviewPages").then((m) => ({ default: m.AdminGoalDetailPage }))
 );
-const AdminSubmissionsQueuePage = lazy(() =>
+const AdminSubmissionsQueuePage = lazyWithRetry(() =>
   import("@/pages/admin/SubmissionReviewPages").then((m) => ({
     default: m.AdminSubmissionsQueuePage,
   }))
 );
-const AdminSubmissionDetailPage = lazy(() =>
+const AdminSubmissionDetailPage = lazyWithRetry(() =>
   import("@/pages/admin/SubmissionReviewPages").then((m) => ({
     default: m.AdminSubmissionDetailPage,
   }))
 );
-const AdminConsistencyPage = lazy(() =>
+const AdminConsistencyPage = lazyWithRetry(() =>
   import("@/pages/admin/OperationsPages").then((m) => ({ default: m.AdminConsistencyPage }))
 );
-const AdminEligibilityPage = lazy(() =>
+const AdminEligibilityPage = lazyWithRetry(() =>
   import("@/pages/admin/OperationsPages").then((m) => ({ default: m.AdminEligibilityPage }))
 );
-const AdminReportsPage = lazy(() =>
+const AdminReportsPage = lazyWithRetry(() =>
   import("@/pages/admin/OperationsPages").then((m) => ({ default: m.AdminReportsPage }))
 );
-const AdminExportsPage = lazy(() =>
+const AdminExportsPage = lazyWithRetry(() =>
   import("@/pages/admin/OperationsPages").then((m) => ({ default: m.AdminExportsPage }))
 );
-const AdminAnnouncementsPage = lazy(() =>
+const AdminAnnouncementsPage = lazyWithRetry(() =>
   import("@/pages/admin/OperationsPages").then((m) => ({ default: m.AdminAnnouncementsPage }))
 );
-const AdminAuditLogsPage = lazy(() =>
+const AdminAuditLogsPage = lazyWithRetry(() =>
   import("@/pages/admin/OperationsPages").then((m) => ({ default: m.AdminAuditLogsPage }))
 );
-const AdminSettingsPage = lazy(() =>
+const AdminSettingsPage = lazyWithRetry(() =>
   import("@/pages/admin/OperationsPages").then((m) => ({ default: m.AdminSettingsPage }))
 );
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 30_000,
-      retry: 1,
-      refetchOnWindowFocus: false,
-    },
-  },
-});
+const queryClient = createAppQueryClient();
 
 function RouteFallback() {
   return (
@@ -167,6 +164,7 @@ export function App() {
       <QueryClientProvider client={queryClient}>
         <AppAuthProvider>
           <BrowserRouter>
+            <AuthRouteWatcher />
             <OfflineBanner />
             <Suspense fallback={<RouteFallback />}>
               <Routes>

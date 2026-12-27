@@ -23,6 +23,7 @@ import { StatePanel } from "@/components/shared/StatePanel";
 import { getFirestoreDb } from "@/lib/firebase/firestore";
 import { useStudentDashboard } from "@/hooks/useStudentDashboard";
 import { useAppAuth } from "@/providers/AuthProvider";
+import { queryKeys } from "@/lib/queryKeys";
 import { uploadMediaToCloudinary } from "@/services/cloudinary.service";
 import {
   clearSubmissionDraft,
@@ -41,7 +42,7 @@ interface TaskDraft {
 }
 
 export function DailySubmitPage() {
-  const { user, getAccessToken } = useAppAuth();
+  const { user, studentProfile, getAccessToken } = useAppAuth();
   const { data, isLoading, isError, error, refetch } = useStudentDashboard();
   const queryClient = useQueryClient();
 
@@ -291,6 +292,14 @@ export function DailySubmitPage() {
         challenge,
         schedule: data.schedule,
         goalStatus: goal.verificationStatus,
+        existingSubmissions: data.submissions,
+        studentDisplay: {
+          studentName: user.fullName,
+          studentEmail: user.email,
+          studentMuId: studentProfile?.muId ?? null,
+          studentDepartment: studentProfile?.department ?? null,
+          studentDivision: studentProfile?.division ?? null,
+        },
         input: {
           activityDescription: activityDescription.trim(),
           learningSummary: learningSummary.trim(),
@@ -308,7 +317,22 @@ export function DailySubmitPage() {
         dayNumber: committed.dayNumber,
         confirmedAt: committed.submittedAt,
       });
-      await queryClient.invalidateQueries({ queryKey: ["student"] });
+      // Directly update cached submissions list without immediately re-reading all 30 records
+      queryClient.setQueryData(
+        queryKeys.student.submissions(user.id, data.enrollmentId),
+        (prev: typeof data.submissions | undefined) => {
+          const list = prev ?? [];
+          const withoutDup = list.filter((s) => s.id !== committed.id);
+          return [committed, ...withoutDup].sort((a, b) => b.dayNumber - a.dayNumber);
+        }
+      );
+      queryClient.setQueryData(
+        queryKeys.student.submissionDetail(user.id, committed.id),
+        committed
+      );
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.student.notifications(user.id),
+      });
       toast.success(`Day ${committed.dayNumber} submission confirmed!`);
     } catch (err) {
       setSubmitError(

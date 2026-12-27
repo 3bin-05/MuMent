@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { AlertTriangle, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { isChunkLoadError } from "@/lib/lazyWithRetry";
 
 interface Props {
   children: ReactNode;
@@ -8,13 +9,14 @@ interface Props {
 
 interface State {
   hasError: boolean;
+  isChunkError: boolean;
 }
 
 export class ErrorBoundary extends Component<Props, State> {
-  override state: State = { hasError: false };
+  override state: State = { hasError: false, isChunkError: false };
 
-  static getDerivedStateFromError(): State {
-    return { hasError: true };
+  static getDerivedStateFromError(error: Error): State {
+    return { hasError: true, isChunkError: isChunkLoadError(error) };
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
@@ -30,11 +32,12 @@ export class ErrorBoundary extends Component<Props, State> {
               <AlertTriangle className="h-5 w-5" aria-hidden="true" />
             </div>
             <h1 className="font-heading text-xl font-bold text-[#181322]">
-              Something went wrong
+              {this.state.isChunkError ? "New version available" : "Something went wrong"}
             </h1>
             <p className="mt-2 text-sm text-[#625B70]">
-              µMENT encountered an unexpected interface issue. Your submitted records on the server
-              are unaffected. Reload the page to continue.
+              {this.state.isChunkError
+                ? "µMENT was updated since this tab was opened. Reload to fetch the latest application files."
+                : "µMENT encountered an unexpected interface issue. Your submitted records on the server are unaffected. Reload the page to continue."}
             </p>
             <div className="mt-6 flex justify-center gap-3">
               <Button onClick={() => window.location.reload()}>

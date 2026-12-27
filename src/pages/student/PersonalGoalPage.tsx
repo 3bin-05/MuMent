@@ -17,6 +17,7 @@ import {
 import { VerificationStatusBadge } from "@/components/shared/StatusBadge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getFirestoreDb } from "@/lib/firebase/firestore";
+import { queryKeys } from "@/lib/queryKeys";
 import { useAppAuth } from "@/providers/AuthProvider";
 import { PRIMARY_CHALLENGE_ID } from "@/services/challenge.service";
 import {
@@ -28,7 +29,7 @@ import {
 import { DEFAULT_GOAL_CATEGORIES } from "@shared/constants/programme";
 
 export function PersonalGoalPage() {
-  const { user, challenge, refreshSession } = useAppAuth();
+  const { user, studentProfile, challenge, refreshSession } = useAppAuth();
   const queryClient = useQueryClient();
   const enrollmentId = user ? `${PRIMARY_CHALLENGE_ID}_${user.id}` : "";
 
@@ -48,6 +49,9 @@ export function PersonalGoalPage() {
     }
     const unsub = subscribePersonalGoal(db, enrollmentId, (g) => {
       setGoal(g);
+      if (user?.id) {
+        queryClient.setQueryData(queryKeys.student.goal(user.id, enrollmentId), g);
+      }
       if (g) {
         setTitle(g.title);
         setCategory(g.category);
@@ -57,7 +61,7 @@ export function PersonalGoalPage() {
       setLoading(false);
     });
     return () => unsub();
-  }, [enrollmentId]);
+  }, [enrollmentId, queryClient, user?.id]);
 
   const locked = Boolean(
     goal?.verificationStatus === "approved" && !challenge?.config.allowGoalRevisionAfterApproval
@@ -79,24 +83,37 @@ export function PersonalGoalPage() {
         description: description.trim(),
         expectedOutcome: expectedOutcome.trim(),
       };
+      const studentDisplay = {
+        studentName: user.fullName,
+        studentEmail: user.email,
+        studentMuId: studentProfile?.muId ?? null,
+        studentDepartment: studentProfile?.department ?? null,
+        studentDivision: studentProfile?.division ?? null,
+      };
+      let savedGoal: PersonalGoalDoc;
       if (goal) {
-        await revisePersonalGoal({
+        savedGoal = await revisePersonalGoal({
           db,
           uid: user.id,
           enrollmentId,
           input: payload,
+          studentDisplay,
         });
         toast.success("Personal goal updated and submitted for verification.");
       } else {
-        await createPersonalGoal({
+        savedGoal = await createPersonalGoal({
           db,
           uid: user.id,
           enrollmentId,
           input: payload,
+          studentDisplay,
         });
         toast.success("Personal goal submitted for µLearn SBC verification.");
       }
-      await queryClient.invalidateQueries({ queryKey: ["student"] });
+      queryClient.setQueryData(queryKeys.student.goal(user.id, enrollmentId), savedGoal);
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.student.notifications(user.id),
+      });
       await refreshSession();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save goal.");

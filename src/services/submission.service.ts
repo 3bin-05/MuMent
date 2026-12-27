@@ -17,6 +17,7 @@ import { dailySubmissionSchema, hasAllRequiredHashtags } from "@shared/validatio
 import { findActiveSubmissionDay, isWindowOpen } from "@shared/challenge-time";
 import { evaluateParticipantConsistency } from "@shared/eligibility";
 import { PRIMARY_CHALLENGE_ID } from "@/services/challenge.service";
+import type { StudentDisplaySnapshot } from "@/services/progress.service";
 import type {
   ChallengeDaySchedule,
   ChallengeSummary,
@@ -67,6 +68,12 @@ export interface DailySubmissionDoc {
   version: number;
   revisions: SubmissionRevisionRecord[];
   hasPendingWrites?: boolean;
+  /** Display-only denormalized snapshot to avoid full studentProfiles scans in admin queues. */
+  studentName?: string | null;
+  studentEmail?: string | null;
+  studentMuId?: string | null;
+  studentDepartment?: string | null;
+  studentDivision?: string | null;
 }
 
 function toIso(val: unknown): string {
@@ -145,6 +152,11 @@ export function mapSubmissionDoc(
       };
     }),
     hasPendingWrites,
+    studentName: typeof d["studentName"] === "string" ? d["studentName"] : null,
+    studentEmail: typeof d["studentEmail"] === "string" ? d["studentEmail"] : null,
+    studentMuId: typeof d["studentMuId"] === "string" ? d["studentMuId"] : null,
+    studentDepartment: typeof d["studentDepartment"] === "string" ? d["studentDepartment"] : null,
+    studentDivision: typeof d["studentDivision"] === "string" ? d["studentDivision"] : null,
   };
 }
 
@@ -184,6 +196,8 @@ export async function submitDailyActivity(params: {
   schedule: ChallengeDaySchedule[];
   goalStatus: "pending_review" | "approved" | "rejected" | null;
   input: unknown;
+  existingSubmissions?: DailySubmissionDoc[];
+  studentDisplay?: StudentDisplaySnapshot;
 }): Promise<DailySubmissionDoc> {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
     throw new Error(
@@ -208,7 +222,9 @@ export async function submitDailyActivity(params: {
     throw new Error("No daily submission window is open right now.");
   }
 
-  const existingSubs = await fetchStudentSubmissions(params.db, params.enrollmentId, params.uid);
+  const existingSubs =
+    params.existingSubmissions ??
+    (await fetchStudentSubmissions(params.db, params.enrollmentId, params.uid));
   const consistency = evaluateParticipantConsistency({
     schedule: params.schedule,
     submissions: existingSubs.map((s) => ({
@@ -310,6 +326,15 @@ export async function submitDailyActivity(params: {
       reviewedAt: null,
       version: 1,
       revisions: [initialRevision],
+      ...(params.studentDisplay
+        ? {
+            studentName: params.studentDisplay.studentName ?? null,
+            studentEmail: params.studentDisplay.studentEmail ?? null,
+            studentMuId: params.studentDisplay.studentMuId ?? null,
+            studentDepartment: params.studentDisplay.studentDepartment ?? null,
+            studentDivision: params.studentDisplay.studentDivision ?? null,
+          }
+        : {}),
     });
   });
 

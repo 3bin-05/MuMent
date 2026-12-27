@@ -23,18 +23,20 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatePanel } from "@/components/shared/StatePanel";
 import { EligibilityBadge } from "@/components/shared/StatusBadge";
 import { getFirestoreDb } from "@/lib/firebase/firestore";
+import { QUERY_STALE_TIMES, queryKeys } from "@/lib/queryKeys";
+import { useAdminAggregates } from "@/hooks/useAdminAggregates";
+import { useChallengeSchedule } from "@/hooks/useChallengeSchedule";
 import { useAppAuth } from "@/providers/AuthProvider";
 import {
   fetchAdminAuditLogs,
   fetchAdminIncidents,
-  fetchAdminParticipantAggregates,
   generateExportDataset,
   publishAdminAnnouncement,
   recordAdminIncident,
   updateAdminChallengeSettings,
   type AdminParticipantRow,
 } from "@/services/admin.service";
-import { fetchChallengeAndSchedule } from "@/services/challenge.service";
+import { PRIMARY_CHALLENGE_ID } from "@/services/challenge.service";
 import { escapeCsvCell } from "@shared/validation/sanitize";
 import { formatIstDateTime } from "@shared/challenge-time";
 import type { ChallengeStatus, EligibilityStatus } from "@shared/types/domain";
@@ -86,14 +88,7 @@ function ParticipantMiniTable({ items }: { items: AdminParticipantRow[] }) {
 }
 
 export function AdminConsistencyPage() {
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["admin", "consistency"],
-    queryFn: async () => {
-      const db = getFirestoreDb();
-      if (!db) throw new Error("Firestore not initialized.");
-      return fetchAdminParticipantAggregates(db);
-    },
-  });
+  const { data, isLoading, isError, refetch } = useAdminAggregates(PRIMARY_CHALLENGE_ID);
 
   if (isLoading) return <Skeleton className="h-80 rounded-xl" />;
   if (isError || !data) {
@@ -174,14 +169,7 @@ export function AdminConsistencyPage() {
 }
 
 export function AdminEligibilityPage() {
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["admin", "eligibility"],
-    queryFn: async () => {
-      const db = getFirestoreDb();
-      if (!db) throw new Error("Firestore not initialized.");
-      return fetchAdminParticipantAggregates(db);
-    },
-  });
+  const { data, isLoading, isError, refetch } = useAdminAggregates(PRIMARY_CHALLENGE_ID);
 
   if (isLoading) return <Skeleton className="h-80 rounded-xl" />;
   if (isError || !data) {
@@ -261,14 +249,7 @@ export function AdminEligibilityPage() {
 }
 
 export function AdminReportsPage() {
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["admin", "reports"],
-    queryFn: async () => {
-      const db = getFirestoreDb();
-      if (!db) throw new Error("Firestore not initialized.");
-      return fetchAdminParticipantAggregates(db);
-    },
-  });
+  const { data, isLoading, isError, refetch } = useAdminAggregates(PRIMARY_CHALLENGE_ID);
 
   if (isLoading) return <Skeleton className="h-96 rounded-xl" />;
   if (isError || !data) {
@@ -282,7 +263,7 @@ export function AdminReportsPage() {
     );
   }
 
-  const { aggregates, allSubmissions } = data;
+  const { aggregates, summaryTotals } = data;
   const deptMap = new Map<
     string,
     { department: string; registered: number; goalApproved: number; consistent: number; eligible: number; disqualified: number }
@@ -309,9 +290,10 @@ export function AdminReportsPage() {
   const goalApproved = aggregates.filter((a) => a.goalStatus === "approved").length;
   const goalPending = aggregates.filter((a) => a.goalStatus === "pending_review").length;
   const goalRejected = aggregates.filter((a) => a.goalStatus === "rejected").length;
-  const verifiedSubs = allSubmissions.filter((s) => s.status === "verified").length;
-  const pendingSubs = allSubmissions.filter((s) => s.status === "pending_review").length;
-  const rejectedSubs = allSubmissions.filter((s) => s.status === "rejected").length;
+  const verifiedSubs = summaryTotals.verifiedSubmissions;
+  const pendingSubs = summaryTotals.pendingReviewSubmissions;
+  const rejectedSubs = summaryTotals.rejectedSubmissions;
+  const totalSubmissions = summaryTotals.totalDailySubmissions;
   const avgStreak =
     aggregates.length > 0
       ? Math.round((aggregates.reduce((acc, a) => acc + a.longestStreak, 0) / aggregates.length) * 10) / 10
@@ -346,7 +328,7 @@ export function AdminReportsPage() {
           <CardHeader className="pb-2">
             <CardDescription>Verification Breakdown</CardDescription>
             <CardTitle className="text-lg tabular-nums">
-              {verifiedSubs} / {allSubmissions.length} verified
+              {verifiedSubs} / {totalSubmissions} verified
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-[#625B70]">
@@ -566,7 +548,7 @@ export function AdminAnnouncementsPage() {
   const [submitting, setSubmitting] = useState(false);
 
   const { data, isLoading } = useQuery({
-    queryKey: ["admin", "announcements"],
+    queryKey: queryKeys.admin.announcements(PRIMARY_CHALLENGE_ID),
     queryFn: async () => {
       const db = getFirestoreDb();
       if (!db) throw new Error("Firestore not initialized.");
@@ -584,6 +566,7 @@ export function AdminAnnouncementsPage() {
         };
       });
     },
+    staleTime: QUERY_STALE_TIMES.ANNOUNCEMENTS,
   });
 
   const handlePublish = async (e: React.FormEvent) => {
@@ -605,7 +588,14 @@ export function AdminAnnouncementsPage() {
       });
       setTitle("");
       setBody("");
-      await queryClient.invalidateQueries({ queryKey: ["admin", "announcements"] });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.admin.announcements(PRIMARY_CHALLENGE_ID),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.student.announcements(PRIMARY_CHALLENGE_ID),
+        }),
+      ]);
       toast.success("Announcement published to student feeds.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to publish.");
@@ -698,12 +688,13 @@ export function AdminAnnouncementsPage() {
 
 export function AdminAuditLogsPage() {
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["admin", "audit"],
+    queryKey: queryKeys.admin.auditLogs(60),
     queryFn: async () => {
       const db = getFirestoreDb();
       if (!db) throw new Error("Firestore not initialized.");
       return fetchAdminAuditLogs(db);
     },
+    staleTime: QUERY_STALE_TIMES.ADMIN_AUDIT,
   });
 
   if (isLoading) return <Skeleton className="h-80 rounded-xl" />;
@@ -761,19 +752,25 @@ export function AdminAuditLogsPage() {
 export function AdminSettingsPage() {
   const { user, refreshSession } = useAppAuth();
   const queryClient = useQueryClient();
+  const challengeQuery = useChallengeSchedule(PRIMARY_CHALLENGE_ID);
 
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["admin", "settings"],
+  const incidentsQuery = useQuery({
+    queryKey: queryKeys.admin.settings(PRIMARY_CHALLENGE_ID),
     queryFn: async () => {
       const db = getFirestoreDb();
       if (!db) throw new Error("Firestore not initialized.");
-      const [{ challenge }, incidents] = await Promise.all([
-        fetchChallengeAndSchedule(db),
-        fetchAdminIncidents(db),
-      ]);
-      return { challenge, incidents };
+      return fetchAdminIncidents(db);
     },
+    staleTime: QUERY_STALE_TIMES.ADMIN_AUDIT,
   });
+
+  const isLoading = challengeQuery.isLoading || incidentsQuery.isLoading;
+  const isError = challengeQuery.isError || incidentsQuery.isError;
+  const refetch = () => Promise.all([challengeQuery.refetch(), incidentsQuery.refetch()]);
+  const data =
+    challengeQuery.data && incidentsQuery.data
+      ? { challenge: challengeQuery.data.challenge, incidents: incidentsQuery.data }
+      : undefined;
 
   const [name, setName] = useState("");
   const [activityStartDate, setActivityStartDate] = useState("");
@@ -847,7 +844,14 @@ export function AdminSettingsPage() {
           },
         },
       });
-      await queryClient.invalidateQueries({ queryKey: ["admin"] });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.challenge.schedule(PRIMARY_CHALLENGE_ID),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.admin.aggregates(PRIMARY_CHALLENGE_ID),
+        }),
+      ]);
       await refreshSession();
       toast.success("Programme settings & schedule saved to Firestore.");
     } catch (err) {

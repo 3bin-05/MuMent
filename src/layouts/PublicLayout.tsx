@@ -1,7 +1,9 @@
+import { Suspense } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { BrandMark } from "@/components/shared/BrandMark";
 import { StaggeredMenu } from "@/components/shared/StaggeredMenu";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { useAppAuth } from "@/providers/AuthProvider";
 
@@ -115,7 +117,16 @@ export function PublicLayout() {
       </header>
 
       <main className="flex-1">
-        <Outlet />
+        <Suspense
+          fallback={
+            <div className="mx-auto max-w-6xl space-y-4 px-4 py-12 sm:px-6">
+              <Skeleton className="h-10 w-64 rounded-lg" />
+              <Skeleton className="h-48 w-full rounded-xl" />
+            </div>
+          }
+        >
+          <Outlet />
+        </Suspense>
       </main>
 
       <footer className="border-t border-[#E7E0F0] bg-[#F9F7FD]">

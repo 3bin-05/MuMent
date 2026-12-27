@@ -37,6 +37,7 @@ import {
   MonthlyConsistencyGrid,
 } from "@/components/student/MonthlyConsistencyGrid";
 import { getFirestoreDb } from "@/lib/firebase/firestore";
+import { QUERY_STALE_TIMES, queryKeys } from "@/lib/queryKeys";
 import { useStudentDashboard } from "@/hooks/useStudentDashboard";
 import { useAppAuth } from "@/providers/AuthProvider";
 import { authorizePrivateEvidenceDownload } from "@/services/cloudinary.service";
@@ -376,11 +377,13 @@ export function SubmissionDetailPage() {
   const queryClient = useQueryClient();
 
   const { data: sub, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ["student", "submission", id],
+    queryKey: queryKeys.student.submissionDetail(user?.id, id ?? ""),
     queryFn: async () => {
       const db = getFirestoreDb();
       if (!db || !id) throw new Error("Missing submission identifier.");
-      const detail = await fetchSubmissionDetail(db, id);
+      // Prefer cached submission from dashboard list to avoid redundant getDoc()
+      const cached = dash.data?.submissions.find((s) => s.id === id);
+      const detail = cached ?? (await fetchSubmissionDetail(db, id));
       if (!detail) throw new Error("Submission not found.");
       const evDocs = await Promise.all(
         detail.evidenceIds.map((eid) => getDoc(doc(db, "evidence", eid)))
@@ -397,7 +400,8 @@ export function SubmissionDetailPage() {
         });
       return { detail, evidence };
     },
-    enabled: Boolean(id),
+    enabled: Boolean(id && user?.id),
+    staleTime: QUERY_STALE_TIMES.STUDENT_SUBMISSIONS,
   });
 
   const [editing, setEditing] = useState(false);
@@ -452,7 +456,7 @@ export function SubmissionDetailPage() {
     if (!db || !user || !dash.data) return;
     setSaving(true);
     try {
-      await editDailySubmissionInWindow({
+      const updated = await editDailySubmissionInWindow({
         db,
         uid: user.id,
         submissionId: detail.id,
@@ -473,8 +477,15 @@ export function SubmissionDetailPage() {
       });
       toast.success("Submission updated within open window.");
       setEditing(false);
-      await queryClient.invalidateQueries({ queryKey: ["student"] });
-      await refetch();
+      queryClient.setQueryData(
+        queryKeys.student.submissions(user.id, dash.data.enrollmentId),
+        (prev: typeof dash.data.submissions | undefined) =>
+          (prev ?? []).map((s) => (s.id === updated.id ? updated : s))
+      );
+      queryClient.setQueryData(
+        queryKeys.student.submissionDetail(user.id, updated.id),
+        (prev: typeof sub | undefined) => (prev ? { ...prev, detail: updated } : prev)
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to update submission.");
     } finally {

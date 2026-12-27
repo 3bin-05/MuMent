@@ -291,26 +291,29 @@ function RegistrationSteps() {
     user?.fullName,
   ]);
 
-  // Persist entered form progress in sessionStorage while unauthenticated or finishing auth
+  // Persist entered form progress in sessionStorage (debounced to avoid blocking typing)
   useEffect(() => {
     if (!isAuthenticated || pendingSubmitAfterAuth || emailMismatch) {
-      saveRegistrationDraft({
-        step,
-        email,
-        fullName,
-        department,
-        semester,
-        division,
-        academicYear,
-        muId,
-        linkedinUrl,
-        contactNumber,
-        useOAuthAvatar,
-        pendingAvatarDataUrl,
-        pendingAvatarName,
-        rulesAcknowledged,
-        pendingSubmitAfterAuth,
-      });
+      const timerId = window.setTimeout(() => {
+        saveRegistrationDraft({
+          step,
+          email,
+          fullName,
+          department,
+          semester,
+          division,
+          academicYear,
+          muId,
+          linkedinUrl,
+          contactNumber,
+          useOAuthAvatar,
+          pendingAvatarDataUrl,
+          pendingAvatarName,
+          rulesAcknowledged,
+          pendingSubmitAfterAuth,
+        });
+      }, 250);
+      return () => window.clearTimeout(timerId);
     }
   }, [
     academicYear,

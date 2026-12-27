@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Award,
   BarChart3,
@@ -143,7 +144,16 @@ export function AdminLayout() {
         )}
 
         <main className="min-w-0 flex-1">
-          <Outlet />
+          <Suspense
+            fallback={
+              <div className="space-y-4">
+                <Skeleton className="h-12 w-72 rounded-xl" />
+                <Skeleton className="h-72 w-full rounded-xl" />
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Award,
   Bell,
@@ -246,7 +247,16 @@ export function StudentLayout() {
         )}
 
         <main className="mx-auto w-full max-w-[1180px] flex-1 px-4 py-6 sm:px-7">
-          <Outlet />
+          <Suspense
+            fallback={
+              <div className="space-y-4">
+                <Skeleton className="h-12 w-64 rounded-[12px]" />
+                <Skeleton className="h-64 w-full rounded-[14px]" />
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

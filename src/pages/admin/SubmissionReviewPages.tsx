@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -29,7 +29,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatePanel } from "@/components/shared/StatePanel";
 import { VerificationStatusBadge } from "@/components/shared/StatusBadge";
 import { getFirestoreDb } from "@/lib/firebase/firestore";
+import { QUERY_STALE_TIMES, queryKeys } from "@/lib/queryKeys";
+import { useChallengeSchedule } from "@/hooks/useChallengeSchedule";
 import { useAppAuth } from "@/providers/AuthProvider";
+import { PRIMARY_CHALLENGE_ID } from "@/services/challenge.service";
 import {
   fetchAdminSubmissionDetail,
   fetchAdminSubmissionsQueue,
@@ -46,17 +49,28 @@ export function AdminSubmissionsQueuePage() {
   const [search, setSearch] = useState("");
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["admin", "submissions", statusFilter, dayFilter, search],
+    queryKey: queryKeys.admin.submissionsQueue(statusFilter, dayFilter),
     queryFn: async () => {
       const db = getFirestoreDb();
       if (!db) throw new Error("Firestore not initialized.");
       return fetchAdminSubmissionsQueue(db, {
         status: statusFilter,
         dayNumber: dayFilter !== "all" ? Number(dayFilter) : undefined,
-        search,
       });
     },
+    staleTime: QUERY_STALE_TIMES.ADMIN_QUEUE,
   });
+
+  // Filter client-side over the loaded queue to avoid 100s of Firestore reads per keystroke
+  const filteredRows = useMemo(() => {
+    const rows = data ?? [];
+    const needle = search.trim().toLowerCase();
+    if (!needle) return rows;
+    return rows.filter(({ student }) => {
+      const hay = `${student.fullName ?? ""} ${student.email} ${student.muId ?? ""}`.toLowerCase();
+      return hay.includes(needle);
+    });
+  }, [data, search]);
 
   return (
     <div className="space-y-6">
@@ -113,7 +127,7 @@ export function AdminSubmissionsQueuePage() {
           description="Retry fetching submissions."
           onRetry={() => void refetch()}
         />
-      ) : data.length === 0 ? (
+      ) : filteredRows.length === 0 ? (
         <StatePanel
           variant="empty"
           title="Review queue is empty"
@@ -121,7 +135,7 @@ export function AdminSubmissionsQueuePage() {
         />
       ) : (
         <div className="space-y-3">
-          {data.map(({ submission, student, flags }) => (
+          {filteredRows.map(({ submission, student, flags }) => (
             <Card key={submission.id}>
               <CardContent className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center">
                 <div className="min-w-0 space-y-1">
@@ -176,14 +190,17 @@ export function AdminSubmissionDetailPage() {
   const navigate = useNavigate();
   const remarksRef = useRef<HTMLTextAreaElement | null>(null);
 
+  const challengeQuery = useChallengeSchedule(PRIMARY_CHALLENGE_ID);
+
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["admin", "submission", id],
+    queryKey: queryKeys.admin.submissionDetail(id ?? ""),
     queryFn: async () => {
       const db = getFirestoreDb();
       if (!db || !id) throw new Error("Missing submission ID.");
-      return fetchAdminSubmissionDetail(db, id);
+      return fetchAdminSubmissionDetail(db, id, challengeQuery.data);
     },
-    enabled: Boolean(id),
+    enabled: Boolean(id && challengeQuery.data),
+    staleTime: QUERY_STALE_TIMES.ADMIN_QUEUE,
   });
 
   const [checklist, setChecklist] = useState<ReviewChecklist>(DEFAULT_CHECKLIST);
@@ -234,7 +251,18 @@ export function AdminSubmissionDetailPage() {
           version: data.submission.version,
         },
       });
-      await queryClient.invalidateQueries({ queryKey: ["admin"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin", "submissions"] }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.admin.submissionDetail(data.submission.id),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.admin.aggregates(PRIMARY_CHALLENGE_ID),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.admin.participantDetail(data.submission.uid),
+        }),
+      ]);
       toast.success(
         decision === "verified" ? "Submission verified." : "Submission rejected with feedback."
       );

@@ -18,11 +18,12 @@ import { StatePanel } from "@/components/shared/StatePanel";
 import { EligibilityBadge, VerificationStatusBadge } from "@/components/shared/StatusBadge";
 import { ConsistencyCalendar, type CalendarSubmissionInfo } from "@/components/student/ConsistencyCalendar";
 import { getFirestoreDb } from "@/lib/firebase/firestore";
+import { QUERY_STALE_TIMES, queryKeys } from "@/lib/queryKeys";
+import { useAdminAggregates } from "@/hooks/useAdminAggregates";
+import { useChallengeSchedule } from "@/hooks/useChallengeSchedule";
 import { useAppAuth } from "@/providers/AuthProvider";
-import {
-  fetchAdminParticipantAggregates,
-  fetchAdminParticipantDetail,
-} from "@/services/admin.service";
+import { fetchAdminParticipantDetail } from "@/services/admin.service";
+import { PRIMARY_CHALLENGE_ID } from "@/services/challenge.service";
 import {
   DEFAULT_ELIGIBLE_DEPARTMENTS,
   DEFAULT_ELIGIBLE_DIVISIONS,
@@ -48,15 +49,7 @@ export function AdminParticipantsPage() {
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["admin", "participants"],
-    queryFn: async () => {
-      const db = getFirestoreDb();
-      if (!db) throw new Error("Firestore not initialized.");
-      return fetchAdminParticipantAggregates(db);
-    },
-    staleTime: 60_000,
-  });
+  const { data, isLoading, isError, refetch } = useAdminAggregates(PRIMARY_CHALLENGE_ID);
 
   const filtered = useMemo(() => {
     const rows = data?.aggregates ?? [];
@@ -293,15 +286,17 @@ export function AdminParticipantsPage() {
 
 export function AdminParticipantDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const challengeQuery = useChallengeSchedule(PRIMARY_CHALLENGE_ID);
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["admin", "participant", id],
+    queryKey: queryKeys.admin.participantDetail(id ?? ""),
     queryFn: async () => {
       const db = getFirestoreDb();
       if (!db || !id) throw new Error("Missing participant ID.");
-      return fetchAdminParticipantDetail(db, id);
+      return fetchAdminParticipantDetail(db, id, challengeQuery.data);
     },
-    enabled: Boolean(id),
+    enabled: Boolean(id && challengeQuery.data),
+    staleTime: QUERY_STALE_TIMES.ADMIN_QUEUE,
   });
 
   if (isLoading) return <Skeleton className="h-96 rounded-xl" />;
