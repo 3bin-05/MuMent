@@ -1,7 +1,7 @@
 import { addDays, format } from "date-fns";
 import { fromZonedTime, toZonedTime } from "date-fns-tz";
-import { DEFAULT_TIMEZONE } from "@shared/constants/programme";
-import type { ChallengeDaySchedule } from "@shared/types/domain";
+import { DEFAULT_TIMEZONE } from "./constants/programme";
+import type { ChallengeDaySchedule } from "./types/domain";
 
 /**
  * Formats a UTC Date into an IST YYYY-MM-DD calendar date string.

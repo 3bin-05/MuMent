@@ -3,7 +3,7 @@ import {
   APPROVED_LINKEDIN_HOSTS,
   DEFAULT_ELIGIBLE_DIVISIONS,
   DEFAULT_ELIGIBLE_SEMESTERS,
-} from "@shared/constants/programme";
+} from "../constants/programme";
 
 const LINKEDIN_PLACEHOLDER_SLUGS = new Set([
   "your-name",

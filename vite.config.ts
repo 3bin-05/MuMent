@@ -5,7 +5,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 
 /**
- * Dev-only middleware that mounts `/api/handler.ts` directly inside Vite's Node.js
+ * Dev-only middleware that mounts `/server/vercel-entry.ts` directly inside Vite's Node.js
  * dev server so `/api/storage/*`, `/api/media/*`, and `/api/health` work out of the box
  * during `npm run dev` without needing a separate server process.
  * Strictly `apply: "serve"` — never included in production `vite build`.
@@ -29,7 +29,7 @@ function localApiDevPlugin(mode: string): Plugin {
         }
 
         try {
-          const mod = (await server.ssrLoadModule("/api/handler.ts")) as {
+          const mod = (await server.ssrLoadModule("/server/vercel-entry.ts")) as {
             default: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
           };
           await mod.default(req, res);

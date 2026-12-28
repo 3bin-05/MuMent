@@ -564,21 +564,41 @@ export async function fetchAdminParticipantDetail(
   };
 }
 
-export async function fetchAdminGoalsQueue(db: Firestore, statusFilter: string) {
-  const q =
-    statusFilter === "all"
-      ? query(collection(db, "personalGoals"), orderBy("updatedAt", "asc"), limit(100))
-      : query(
-          collection(db, "personalGoals"),
-          where("verificationStatus", "==", statusFilter),
-          orderBy("updatedAt", "asc"),
-          limit(100)
-        );
+function isMissingIndexError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const code = "code" in err ? (err as { code?: unknown }).code : undefined;
+  const msg = "message" in err ? String((err as { message?: unknown }).message) : "";
+  return code === "failed-precondition" || /requires an index/i.test(msg);
+}
 
-  const goalsSnap = await getDocs(q);
-  const goals = goalsSnap.docs.map((gDoc) =>
-    mapPersonalGoalDoc(gDoc.id, gDoc.data() as Record<string, unknown>)
-  );
+export async function fetchAdminGoalsQueue(db: Firestore, statusFilter: string) {
+  let goalsSnap;
+  try {
+    const q =
+      statusFilter === "all"
+        ? query(collection(db, "personalGoals"), orderBy("updatedAt", "asc"), limit(100))
+        : query(
+            collection(db, "personalGoals"),
+            where("verificationStatus", "==", statusFilter),
+            orderBy("updatedAt", "asc"),
+            limit(100)
+          );
+    goalsSnap = await getDocs(q);
+  } catch (err) {
+    if (!isMissingIndexError(err)) throw err;
+    const fallbackQ =
+      statusFilter === "all"
+        ? query(collection(db, "personalGoals"), limit(100))
+        : query(
+            collection(db, "personalGoals"),
+            where("verificationStatus", "==", statusFilter),
+            limit(100)
+          );
+    goalsSnap = await getDocs(fallbackQ);
+  }
+  const goals = goalsSnap.docs
+    .map((gDoc) => mapPersonalGoalDoc(gDoc.id, gDoc.data() as Record<string, unknown>))
+    .sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt));
 
   // Only fetch profiles for legacy goal docs missing denormalized display fields
   const missingUids = goals
@@ -778,7 +798,21 @@ export async function fetchAdminSubmissionsQueue(
   }
   constraints.push(limit(pageSize));
 
-  const snap = await getDocs(query(collection(db, "submissions"), ...constraints));
+  let snap;
+  try {
+    snap = await getDocs(query(collection(db, "submissions"), ...constraints));
+  } catch (err) {
+    if (!isMissingIndexError(err)) throw err;
+    const fallbackConstraints: QueryConstraint[] = [];
+    if (filters.status !== "all") {
+      fallbackConstraints.push(where("status", "==", filters.status));
+    }
+    if (filters.dayNumber) {
+      fallbackConstraints.push(where("dayNumber", "==", filters.dayNumber));
+    }
+    fallbackConstraints.push(limit(pageSize));
+    snap = await getDocs(query(collection(db, "submissions"), ...fallbackConstraints));
+  }
   const docs = snap.docs
     .map((d) => mapSubmissionDoc(d.id, d.data() as Record<string, unknown>))
     .sort((a, b) => Date.parse(a.submittedAt) - Date.parse(b.submittedAt));
