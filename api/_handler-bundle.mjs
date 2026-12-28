@@ -1593,7 +1593,8 @@ async function allocateStudentToLeastLoadedMentor(params) {
     }
     if (hasPendingGoal) {
       tx.update(goalRef, {
-        assignedMentorId: chosen.uid
+        assignedMentorId: chosen.uid,
+        mentorPendingCountedVersion: Number((goalSnap.data() ?? {})["version"] ?? 1)
       });
     }
     for (const subDoc of pendingSubsSnap.docs) {
@@ -1710,7 +1711,8 @@ async function reassignStudentToMentor(params) {
     }
     if (hasPendingGoal) {
       tx.update(goalRef, {
-        assignedMentorId: targetMentorId
+        assignedMentorId: targetMentorId,
+        mentorPendingCountedVersion: Number((goalSnap.data() ?? {})["version"] ?? 1)
       });
     }
     for (const subDoc of pendingSubsSnap.docs) {
@@ -1826,7 +1828,7 @@ async function handleSyncGoalMentor(request, requestId, env = process.env) {
     const lastCountedVersion = Number(goal["mentorPendingCountedVersion"] ?? 0);
     const currentVersion = Number(goal["version"] ?? 1);
     const needsMentorStamp = prevMentorId !== assignedMentorId;
-    const needsPendingIncrement = isPending && mentorSnap.exists && (needsMentorStamp || lastCountedVersion < currentVersion);
+    const needsPendingIncrement = alloc.alreadyAssigned && isPending && mentorSnap.exists && (needsMentorStamp || lastCountedVersion < currentVersion);
     if (needsMentorStamp || needsPendingIncrement) {
       tx.update(goalRef, {
         assignedMentorId,
@@ -2726,6 +2728,7 @@ async function handleReviewSubmission(request, requestId, env = process.env) {
     }
     const enrollmentId = String(sub["enrollmentId"] ?? "");
     const dayNumber = Number(sub["dayNumber"] ?? 0);
+    const dayId = typeof sub["dayId"] === "string" && sub["dayId"].trim() ? sub["dayId"].trim() : `day_${String(dayNumber).padStart(2, "0")}`;
     const challengeId = String(sub["challengeId"] ?? "audere-26");
     const tasksCount = Array.isArray(sub["muLearnTasks"]) ? sub["muLearnTasks"].length : 0;
     const progressRef = db.collection("progress").doc(enrollmentId);
@@ -2754,11 +2757,11 @@ async function handleReviewSubmission(request, requestId, env = process.env) {
     const existingProgress = progressSnap.data() ?? {};
     const dayStatuses = {
       ...existingProgress["dayStatuses"] ?? {},
-      [String(dayNumber)]: input.decision
+      [dayId]: input.decision
     };
     const dayTaskCounts = {
       ...existingProgress["dayTaskCounts"] ?? {},
-      [String(dayNumber)]: tasksCount
+      [dayId]: tasksCount
     };
     const counters = computeCountersFromMaps(dayStatuses, dayTaskCounts);
     tx.set(
@@ -2936,8 +2939,14 @@ async function handleReviewGoal(request, requestId, env = process.env) {
       };
       return;
     }
+    const enrollmentId = String(goal["enrollmentId"] ?? input.goalId);
+    const challengeId = String(goal["challengeId"] ?? "audere-26");
+    const progressRef = db.collection("progress").doc(enrollmentId);
     const mentorRef = assignedMentorId ? db.collection("mentors").doc(assignedMentorId) : null;
-    const mentorSnap = mentorRef ? await tx.get(mentorRef) : null;
+    const [progressSnap, mentorSnap] = await Promise.all([
+      tx.get(progressRef),
+      mentorRef ? tx.get(mentorRef) : Promise.resolve(null)
+    ]);
     const nextVersion = currentVersion + 1;
     const effectiveRemarks = input.override && input.overrideReason ? `${input.remarks ? `${input.remarks}
 ` : ""}[Admin override: ${input.overrideReason}]` : input.remarks || null;
@@ -2953,6 +2962,36 @@ async function handleReviewGoal(request, requestId, env = process.env) {
       updatedAt: FieldValue5.serverTimestamp(),
       version: nextVersion
     });
+    if (progressSnap.exists) {
+      tx.update(progressRef, {
+        goalStatus: input.decision,
+        goalTitle: String(goal["title"] ?? ""),
+        goalCategory: String(goal["category"] ?? ""),
+        lastReviewedAt: FieldValue5.serverTimestamp(),
+        schemaVersion: 1,
+        updatedAt: FieldValue5.serverTimestamp()
+      });
+    } else {
+      tx.set(progressRef, {
+        uid: studentUid,
+        challengeId,
+        enrollmentId,
+        goalStatus: input.decision,
+        goalTitle: String(goal["title"] ?? ""),
+        goalCategory: String(goal["category"] ?? ""),
+        submittedDays: 0,
+        verifiedDays: 0,
+        pendingReviewDays: 0,
+        rejectedDays: 0,
+        totalMulearnTasks: 0,
+        dayStatuses: {},
+        dayTaskCounts: {},
+        lastSubmittedAt: null,
+        lastReviewedAt: FieldValue5.serverTimestamp(),
+        schemaVersion: 1,
+        updatedAt: FieldValue5.serverTimestamp()
+      });
+    }
     if (mentorRef && mentorSnap?.exists && previousStatus === "pending_review") {
       const md = mentorSnap.data() ?? {};
       tx.update(mentorRef, {

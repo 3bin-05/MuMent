@@ -196,6 +196,10 @@ export async function handleReviewSubmission(
 
     const enrollmentId = String(sub["enrollmentId"] ?? "");
     const dayNumber = Number(sub["dayNumber"] ?? 0);
+    const dayId =
+      typeof sub["dayId"] === "string" && sub["dayId"].trim()
+        ? sub["dayId"].trim()
+        : `day_${String(dayNumber).padStart(2, "0")}`;
     const challengeId = String(sub["challengeId"] ?? "audere-26");
     const tasksCount = Array.isArray(sub["muLearnTasks"]) ? sub["muLearnTasks"].length : 0;
 
@@ -231,15 +235,15 @@ export async function handleReviewSubmission(
       version: nextVersion,
     });
 
-    // Atomically update compact student progress summary doc
+    // Atomically update compact student progress summary doc (keyed by dayId, matching frontend)
     const existingProgress = (progressSnap.data() ?? {}) as Record<string, unknown>;
     const dayStatuses: Record<string, SubmissionVerificationStatus> = {
       ...((existingProgress["dayStatuses"] as Record<string, SubmissionVerificationStatus>) ?? {}),
-      [String(dayNumber)]: input.decision,
+      [dayId]: input.decision,
     };
     const dayTaskCounts: Record<string, number> = {
       ...((existingProgress["dayTaskCounts"] as Record<string, number>) ?? {}),
-      [String(dayNumber)]: tasksCount,
+      [dayId]: tasksCount,
     };
     const counters = computeCountersFromMaps(dayStatuses, dayTaskCounts);
 
@@ -471,8 +475,14 @@ export async function handleReviewGoal(
       return;
     }
 
+    const enrollmentId = String(goal["enrollmentId"] ?? input.goalId);
+    const challengeId = String(goal["challengeId"] ?? "audere-26");
+    const progressRef = db.collection("progress").doc(enrollmentId);
     const mentorRef = assignedMentorId ? db.collection("mentors").doc(assignedMentorId) : null;
-    const mentorSnap = mentorRef ? await tx.get(mentorRef) : null;
+    const [progressSnap, mentorSnap] = await Promise.all([
+      tx.get(progressRef),
+      mentorRef ? tx.get(mentorRef) : Promise.resolve(null),
+    ]);
     const nextVersion = currentVersion + 1;
     const effectiveRemarks =
       input.override && input.overrideReason
@@ -491,6 +501,38 @@ export async function handleReviewGoal(
       updatedAt: FieldValue.serverTimestamp(),
       version: nextVersion,
     });
+
+    // Keep compact student progress summary in sync immediately for both mentor & admin reviews
+    if (progressSnap.exists) {
+      tx.update(progressRef, {
+        goalStatus: input.decision,
+        goalTitle: String(goal["title"] ?? ""),
+        goalCategory: String(goal["category"] ?? ""),
+        lastReviewedAt: FieldValue.serverTimestamp(),
+        schemaVersion: 1,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    } else {
+      tx.set(progressRef, {
+        uid: studentUid,
+        challengeId,
+        enrollmentId,
+        goalStatus: input.decision,
+        goalTitle: String(goal["title"] ?? ""),
+        goalCategory: String(goal["category"] ?? ""),
+        submittedDays: 0,
+        verifiedDays: 0,
+        pendingReviewDays: 0,
+        rejectedDays: 0,
+        totalMulearnTasks: 0,
+        dayStatuses: {},
+        dayTaskCounts: {},
+        lastSubmittedAt: null,
+        lastReviewedAt: FieldValue.serverTimestamp(),
+        schemaVersion: 1,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
 
     if (mentorRef && mentorSnap?.exists && previousStatus === "pending_review") {
       const md = (mentorSnap.data() ?? {}) as Record<string, unknown>;

@@ -1,5 +1,5 @@
 import { apiFetch } from "@/lib/api";
-import type { MentorDoc, MentorSummaryStats } from "@shared/types/domain";
+import type { MentorDoc, MentorSummaryStats, ReviewChecklist } from "@shared/types/domain";
 import type { UnifiedAttachmentItem } from "@/components/shared/AttachmentPreview";
 
 export interface MentorSummaryResponse {
@@ -174,6 +174,7 @@ export async function submitSubmissionReview(
     decision: "verified" | "rejected";
     remarks?: string;
     rejectionReason?: string;
+    checklist?: ReviewChecklist;
     version: number;
     override?: boolean;
     overrideReason?: string;

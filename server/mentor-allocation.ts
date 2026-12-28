@@ -192,6 +192,7 @@ export async function allocateStudentToLeastLoadedMentor(params: {
     if (hasPendingGoal) {
       tx.update(goalRef, {
         assignedMentorId: chosen.uid,
+        mentorPendingCountedVersion: Number((goalSnap.data() ?? {})["version"] ?? 1),
       });
     }
     for (const subDoc of pendingSubsSnap.docs) {
@@ -358,6 +359,7 @@ export async function reassignStudentToMentor(params: {
     if (hasPendingGoal) {
       tx.update(goalRef, {
         assignedMentorId: targetMentorId,
+        mentorPendingCountedVersion: Number((goalSnap.data() ?? {})["version"] ?? 1),
       });
     }
     for (const subDoc of pendingSubsSnap.docs) {

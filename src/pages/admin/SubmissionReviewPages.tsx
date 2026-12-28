@@ -36,8 +36,8 @@ import { PRIMARY_CHALLENGE_ID } from "@/services/challenge.service";
 import {
   fetchAdminSubmissionDetail,
   fetchAdminSubmissionsQueue,
-  reviewAdminSubmission,
 } from "@/services/admin.service";
+import { submitSubmissionReview } from "@/services/mentor.service";
 import { REJECTION_REASON_TEMPLATES } from "@shared/constants/programme";
 import { formatIstDateTime } from "@shared/challenge-time";
 import type { ReviewChecklist } from "@shared/types/domain";
@@ -47,7 +47,7 @@ export function AdminSubmissionsQueuePage() {
   const [dayFilter, setDayFilter] = useState("all");
   const [search, setSearch] = useState("");
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: queryKeys.admin.submissionsQueue(statusFilter, dayFilter),
     queryFn: async () => {
       const db = getFirestoreDb();
@@ -123,7 +123,7 @@ export function AdminSubmissionsQueuePage() {
         <StatePanel
           variant="error"
           title="Unable to load review queue"
-          description="Retry fetching submissions."
+          description={error instanceof Error ? error.message : "Retry fetching submissions."}
           onRetry={() => void refetch()}
         />
       ) : filteredRows.length === 0 ? (
@@ -191,7 +191,7 @@ export function AdminSubmissionDetailPage() {
 
   const challengeQuery = useChallengeSchedule(PRIMARY_CHALLENGE_ID);
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: queryKeys.admin.submissionDetail(id ?? ""),
     queryFn: async () => {
       const db = getFirestoreDb();
@@ -215,31 +215,34 @@ export function AdminSubmissionDetailPage() {
   }, [data?.submission]);
 
   const submitDecision = async (decision: "verified" | "rejected") => {
-    const db = getFirestoreDb();
-    if (!data || !db || !user) return;
+    if (!data || !user) return;
     if (decision === "rejected" && remarks.trim().length < 5) {
       toast.error("Rejection requires meaningful remarks (min 5 characters).");
       remarksRef.current?.focus();
       return;
     }
 
+    const isOverride =
+      data.submission.status !== "pending_review" && data.submission.status !== decision;
     setSubmitting(true);
     try {
-      await reviewAdminSubmission({
-        db,
-        adminUid: user.id,
-        adminEmail: user.email,
+      await submitSubmissionReview(getAccessToken, {
         submissionId: data.submission.id,
-        input: {
-          decision,
-          remarks: remarks.trim(),
-          rejectionReason: decision === "rejected" ? remarks.trim() : "",
-          checklist,
-          version: data.submission.version,
-        },
+        decision,
+        remarks: remarks.trim(),
+        rejectionReason: decision === "rejected" ? remarks.trim() : "",
+        checklist,
+        version: data.submission.version,
+        ...(isOverride
+          ? {
+              override: true,
+              overrideReason: remarks.trim().length >= 5 ? remarks.trim() : "Administrative status update",
+            }
+          : {}),
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["admin", "submissions"] }),
+        queryClient.invalidateQueries({ queryKey: ["admin", "mentors"] }),
         queryClient.invalidateQueries({
           queryKey: queryKeys.admin.submissionDetail(data.submission.id),
         }),
@@ -260,7 +263,7 @@ export function AdminSubmissionDetailPage() {
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to save review.";
-      if (msg.includes("CONCURRENT_REVIEW")) {
+      if (msg.includes("CONCURRENT_REVIEW") || msg.includes("already been reviewed")) {
         toast.error("Submission was modified concurrently. Refreshing latest record.");
         await refetch();
       } else {
@@ -277,7 +280,7 @@ export function AdminSubmissionDetailPage() {
       <StatePanel
         variant="error"
         title="Submission unavailable"
-        description="Retry loading submission details."
+        description={error instanceof Error ? error.message : "Retry loading submission details."}
         onRetry={() => void refetch()}
       />
     );

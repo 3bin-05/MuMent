@@ -238,6 +238,8 @@ export async function revisePersonalGoal(params: {
       expectedOutcome: input.expectedOutcome,
       verificationStatus: "pending_review",
       reviewerUid: null,
+      reviewedBy: null,
+      reviewedByRole: null,
       reviewerRemarks: null,
       approvedAt: null,
       version: nextVersion,

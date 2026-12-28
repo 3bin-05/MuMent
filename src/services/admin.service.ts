@@ -799,22 +799,21 @@ export async function fetchAdminSubmissionsQueue(
   constraints.push(limit(pageSize));
 
   let snap;
+  let usedIndexFallback = false;
   try {
     snap = await getDocs(query(collection(db, "submissions"), ...constraints));
   } catch (err) {
     if (!isMissingIndexError(err)) throw err;
-    const fallbackConstraints: QueryConstraint[] = [];
-    if (filters.status !== "all") {
-      fallbackConstraints.push(where("status", "==", filters.status));
-    }
-    if (filters.dayNumber) {
-      fallbackConstraints.push(where("dayNumber", "==", filters.dayNumber));
-    }
-    fallbackConstraints.push(limit(pageSize));
-    snap = await getDocs(query(collection(db, "submissions"), ...fallbackConstraints));
+    usedIndexFallback = true;
+    const fallbackQ =
+      filters.status !== "all"
+        ? query(collection(db, "submissions"), where("status", "==", filters.status), limit(pageSize))
+        : query(collection(db, "submissions"), limit(pageSize));
+    snap = await getDocs(fallbackQ);
   }
   const docs = snap.docs
     .map((d) => mapSubmissionDoc(d.id, d.data() as Record<string, unknown>))
+    .filter((s) => !usedIndexFallback || !filters.dayNumber || s.dayNumber === filters.dayNumber)
     .sort((a, b) => Date.parse(a.submittedAt) - Date.parse(b.submittedAt));
 
   // Only fetch profiles for legacy submission docs missing denormalized display fields

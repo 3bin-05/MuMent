@@ -73,6 +73,7 @@ export async function handleSyncGoalMentor(
 
     const needsMentorStamp = prevMentorId !== assignedMentorId;
     const needsPendingIncrement =
+      alloc.alreadyAssigned &&
       isPending &&
       mentorSnap.exists &&
       (needsMentorStamp || lastCountedVersion < currentVersion);

@@ -21,16 +21,13 @@ import { getFirestoreDb } from "@/lib/firebase/firestore";
 import { QUERY_STALE_TIMES, queryKeys } from "@/lib/queryKeys";
 import { useAppAuth } from "@/providers/AuthProvider";
 import { PRIMARY_CHALLENGE_ID } from "@/services/challenge.service";
-import {
-  fetchAdminGoalDetail,
-  fetchAdminGoalsQueue,
-  reviewAdminGoal,
-} from "@/services/admin.service";
+import { fetchAdminGoalDetail, fetchAdminGoalsQueue } from "@/services/admin.service";
+import { submitGoalReview } from "@/services/mentor.service";
 
 export function AdminGoalsQueuePage() {
   const [statusFilter, setStatusFilter] = useState("pending_review");
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: queryKeys.admin.goalsQueue(statusFilter),
     queryFn: async () => {
       const db = getFirestoreDb();
@@ -71,7 +68,7 @@ export function AdminGoalsQueuePage() {
         <StatePanel
           variant="error"
           title="Unable to load goals queue"
-          description="Retry fetching queue."
+          description={error instanceof Error ? error.message : "Retry fetching queue."}
           onRetry={() => void refetch()}
         />
       ) : data.length === 0 ? (
@@ -112,11 +109,11 @@ export function AdminGoalsQueuePage() {
 
 export function AdminGoalDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { user } = useAppAuth();
+  const { user, getAccessToken } = useAppAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: queryKeys.admin.goalDetail(id ?? ""),
     queryFn: async () => {
       const db = getFirestoreDb();
@@ -136,7 +133,7 @@ export function AdminGoalDetailPage() {
       <StatePanel
         variant="error"
         title="Unable to load personal goal"
-        description="Please retry."
+        description={error instanceof Error ? error.message : "Please retry."}
         onRetry={() => void refetch()}
       />
     );
@@ -145,27 +142,30 @@ export function AdminGoalDetailPage() {
   const { goal, student } = data;
 
   const submitDecision = async (decision: "approved" | "rejected") => {
-    const db = getFirestoreDb();
-    if (!db || !user) return;
+    if (!user) return;
     if (decision === "rejected" && remarks.trim().length < 5) {
       toast.error("Provide meaningful rejection remarks (at least 5 characters).");
       return;
     }
+    const isOverride =
+      goal.verificationStatus !== "pending_review" && goal.verificationStatus !== decision;
     setSubmitting(true);
     try {
-      await reviewAdminGoal({
-        db,
-        adminUid: user.id,
-        adminEmail: user.email,
+      await submitGoalReview(getAccessToken, {
         goalId: goal.id,
-        input: {
-          decision,
-          remarks: remarks.trim(),
-          version: goal.version,
-        },
+        decision,
+        remarks: remarks.trim(),
+        version: goal.version,
+        ...(isOverride
+          ? {
+              override: true,
+              overrideReason: remarks.trim().length >= 5 ? remarks.trim() : "Administrative status update",
+            }
+          : {}),
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["admin", "goals"] }),
+        queryClient.invalidateQueries({ queryKey: ["admin", "mentors"] }),
         queryClient.invalidateQueries({ queryKey: queryKeys.admin.goalDetail(goal.id) }),
         queryClient.invalidateQueries({
           queryKey: queryKeys.admin.aggregates(PRIMARY_CHALLENGE_ID),
@@ -178,7 +178,7 @@ export function AdminGoalDetailPage() {
       navigate("/admin/goals");
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to save review.";
-      if (msg.includes("CONCURRENT_REVIEW")) {
+      if (msg.includes("CONCURRENT_REVIEW") || msg.includes("already been reviewed")) {
         toast.error("Goal changed concurrently. Refreshing latest state.");
         await refetch();
       } else {
