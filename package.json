@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "description": "µMENT — 30-day consistency and upskilling platform for AUDERE ’26 by µLearn SBC",
   "scripts": {
     "dev": "vite",
