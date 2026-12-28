@@ -1,12 +1,12 @@
-import { isWindowClosed, isWindowOpen, toIstDateString } from "./challenge-time";
-import { DEFAULT_TIMEZONE } from "./constants/programme";
+import { isWindowClosed, isWindowOpen, toIstDateString } from "@shared/challenge-time";
+import { DEFAULT_TIMEZONE } from "@shared/constants/programme";
 import type {
   ChallengeDaySchedule,
   DayCalendarStatus,
   EligibilityStatus,
   GoalVerificationStatus,
   SubmissionVerificationStatus,
-} from "./types/domain";
+} from "@shared/types/domain";
 
 export interface SubmissionStatusInput {
   challengeDayId: string;

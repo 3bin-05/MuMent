@@ -26,11 +26,10 @@ import {
   subscribePersonalGoal,
   type PersonalGoalDoc,
 } from "@/services/goal.service";
-import { syncGoalMentorAssignment } from "@/services/mentor.service";
 import { DEFAULT_GOAL_CATEGORIES } from "@shared/constants/programme";
 
 export function PersonalGoalPage() {
-  const { user, studentProfile, challenge, refreshSession, getAccessToken } = useAppAuth();
+  const { user, studentProfile, challenge, refreshSession } = useAppAuth();
   const queryClient = useQueryClient();
   const enrollmentId = user ? `${PRIMARY_CHALLENGE_ID}_${user.id}` : "";
 
@@ -111,8 +110,6 @@ export function PersonalGoalPage() {
         });
         toast.success("Personal goal submitted for µLearn SBC verification.");
       }
-      // Stamp assignedMentorId & route pending goal into assigned mentor's queue securely server-side
-      await syncGoalMentorAssignment(getAccessToken, challenge?.id).catch(() => {});
       queryClient.setQueryData(queryKeys.student.goal(user.id, enrollmentId), savedGoal);
       void queryClient.invalidateQueries({
         queryKey: queryKeys.student.notifications(user.id),
