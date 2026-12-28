@@ -410,10 +410,10 @@ export function NotificationsPage() {
       {/* Two-Pane Inbox Surface */}
       <div className="overflow-hidden rounded-[14px] border border-[#E7E0F0] bg-white">
         {/* Top Inbox Tab Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE6F0] px-5 py-3">
-          <div className="flex items-center gap-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE6F0] px-4 py-3 sm:px-5">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <span className="font-heading text-[15px] font-bold text-[#110D1B]">Inbox</span>
-            <div role="tablist" aria-label="Notification filter tabs" className="flex items-center gap-5">
+            <div role="tablist" aria-label="Notification filter tabs" className="flex flex-wrap items-center gap-x-4 gap-y-1.5 sm:gap-x-5">
               {[
                 { id: "all" as const, label: "All" },
                 { id: "unread" as const, label: `Unread (${unreadList.length})` },
@@ -427,7 +427,7 @@ export function NotificationsPage() {
                     role="tab"
                     aria-selected={isActive}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`relative -mb-[13px] cursor-pointer pb-3 text-[13px] transition-colors ${
+                    className={`relative cursor-pointer pb-1.5 text-[13px] transition-colors sm:-mb-[13px] sm:pb-3 ${
                       isActive
                         ? "border-b-2 border-[#6D28D9] font-semibold text-[#6D28D9]"
                         : "border-b-2 border-transparent font-medium text-[#625B70] hover:text-[#110D1B]"
@@ -563,7 +563,7 @@ export function NotificationsPage() {
           </div>
 
           {/* Right Detail Reader */}
-          <div className="p-6 sm:p-8 lg:col-span-7">
+          <div className="min-w-0 p-4 sm:p-6 lg:col-span-7 lg:p-8">
             {activeTab === "announcements" ? (
               selectedAnn ? (
                 <div>
@@ -681,7 +681,7 @@ export function NotificationsPage() {
                       </div>
                       <Link
                         to="/student/goal"
-                        className="border-l border-[#F0ECF7] pl-4 text-[13px] font-semibold text-[#6D28D9] transition-colors hover:text-[#5B21B6]"
+                        className="text-[13px] font-semibold text-[#6D28D9] transition-colors hover:text-[#5B21B6] sm:border-l sm:border-[#F0ECF7] sm:pl-4"
                       >
                         View personal goal →
                       </Link>
@@ -698,7 +698,7 @@ export function NotificationsPage() {
                     </div>
                     <Link
                       to={`/student/submissions/${selectedNotif.resourceId}`}
-                      className="border-l border-[#F0ECF7] pl-4 text-[13px] font-semibold text-[#6D28D9] transition-colors hover:text-[#5B21B6]"
+                      className="text-[13px] font-semibold text-[#6D28D9] transition-colors hover:text-[#5B21B6] sm:border-l sm:border-[#F0ECF7] sm:pl-4"
                     >
                       Inspect submission →
                     </Link>
@@ -717,7 +717,7 @@ export function NotificationsPage() {
                     </div>
                     <Link
                       to="/student/submit"
-                      className="border-l border-[#F0ECF7] pl-4 text-[13px] font-semibold text-[#6D28D9] transition-colors hover:text-[#5B21B6]"
+                      className="text-[13px] font-semibold text-[#6D28D9] transition-colors hover:text-[#5B21B6] sm:border-l sm:border-[#F0ECF7] sm:pl-4"
                     >
                       Open Daily Submit →
                     </Link>
@@ -849,20 +849,20 @@ export function ResultPage() {
           </h2>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3 sm:divide-x sm:divide-[#F0ECF7]">
-          <div className="sm:pr-4">
+        <div className="mt-4 grid grid-cols-1 divide-y divide-[#F0ECF7] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          <div className="py-3 first:pt-0 sm:py-0 sm:pr-4">
             <p className="text-[12px] font-medium text-[#625B70]">Current streak</p>
             <p className="mt-1 font-heading text-[22px] font-bold text-[#110D1B] tabular-nums">
               {consistency.currentStreak} days
             </p>
           </div>
-          <div className="sm:px-6">
+          <div className="py-3 sm:px-6 sm:py-0">
             <p className="text-[12px] font-medium text-[#625B70]">Longest streak</p>
             <p className="mt-1 font-heading text-[22px] font-bold text-[#110D1B] tabular-nums">
               {consistency.longestStreak} days
             </p>
           </div>
-          <div className="sm:pl-6">
+          <div className="py-3 last:pb-0 sm:py-0 sm:pl-6">
             <p className="text-[12px] font-medium text-[#625B70]">µLearn tasks reported</p>
             <p className="mt-1 font-heading text-[22px] font-bold text-[#110D1B] tabular-nums">
               {consistency.totalMulearnTasks}

@@ -398,7 +398,7 @@ export function StatusPage() {
               </div>
               <dl className="grid gap-3 border-t border-[#E7E0F0] pt-4 text-sm sm:grid-cols-2">
                 {Object.entries(data.services).map(([k, v]) => (
-                  <div key={k} className="flex justify-between rounded-lg bg-[#F9F7FD] px-3 py-2">
+                  <div key={k} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F9F7FD] px-3 py-2">
                     <dt className="capitalize text-[#625B70]">{k}</dt>
                     <dd className="font-medium text-[#181322]">{v}</dd>
                   </div>

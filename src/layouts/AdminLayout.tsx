@@ -14,6 +14,7 @@ import {
   ScrollText,
   Settings,
   ShieldCheck,
+  UserCheck,
   Users,
   X,
 } from "lucide-react";
@@ -25,6 +26,7 @@ import { useAppAuth } from "@/providers/AuthProvider";
 const ADMIN_NAV = [
   { to: "/admin/dashboard", label: "Overview", icon: LayoutDashboard },
   { to: "/admin/participants", label: "Participants", icon: Users },
+  { to: "/admin/mentors", label: "Mentors", icon: UserCheck },
   { to: "/admin/goals", label: "Goal Review", icon: CheckSquare },
   { to: "/admin/submissions", label: "Submission Review", icon: FileCheck },
   { to: "/admin/consistency", label: "Consistency", icon: ShieldCheck },

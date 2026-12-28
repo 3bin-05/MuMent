@@ -8,6 +8,7 @@ import {
   OfflineBanner,
   RequireAdminRole,
   RequireAuth,
+  RequireMentorRole,
   RequireStudentOnboarded,
 } from "@/components/shared/RouteGuards";
 import { AppAuthProvider } from "@/providers/AuthProvider";
@@ -96,11 +97,21 @@ const SettingsPage = lazyWithRetry(() =>
   import("@/pages/student/UtilityPages").then((m) => ({ default: m.SettingsPage }))
 );
 
+const MentorLayout = lazyWithRetry(() =>
+  import("@/layouts/MentorLayout").then((m) => ({ default: m.MentorLayout }))
+);
+const MentorWorkspacePage = lazyWithRetry(() =>
+  import("@/pages/mentor/MentorWorkspacePage").then((m) => ({ default: m.MentorWorkspacePage }))
+);
+
 const AdminLayout = lazyWithRetry(() =>
   import("@/layouts/AdminLayout").then((m) => ({ default: m.AdminLayout }))
 );
 const AdminDashboardPage = lazyWithRetry(() =>
   import("@/pages/admin/AdminDashboardPage").then((m) => ({ default: m.AdminDashboardPage }))
+);
+const AdminMentorsPage = lazyWithRetry(() =>
+  import("@/pages/admin/MentorsPage").then((m) => ({ default: m.AdminMentorsPage }))
 );
 const AdminParticipantsPage = lazyWithRetry(() =>
   import("@/pages/admin/ParticipantsPages").then((m) => ({ default: m.AdminParticipantsPage }))
@@ -209,11 +220,22 @@ export function App() {
                   </Route>
                 </Route>
 
+                {/* Authenticated Mentor Portal */}
+                <Route element={<RequireMentorRole />}>
+                  <Route element={<MentorLayout />}>
+                    <Route path="/mentor" element={<MentorWorkspacePage mode="pending" />} />
+                    <Route path="/mentor/waiting" element={<MentorWorkspacePage mode="pending" />} />
+                    <Route path="/mentor/approved" element={<MentorWorkspacePage mode="approved" />} />
+                    <Route path="/mentor/rejected" element={<MentorWorkspacePage mode="rejected" />} />
+                  </Route>
+                </Route>
+
                 {/* Authenticated Administrator Portal */}
                 <Route element={<RequireAdminRole />}>
                   <Route element={<AdminLayout />}>
                     <Route path="/admin/dashboard" element={<AdminDashboardPage />} />
                     <Route path="/admin/participants" element={<AdminParticipantsPage />} />
+                    <Route path="/admin/mentors" element={<AdminMentorsPage />} />
                     <Route path="/admin/participants/:id" element={<AdminParticipantDetailPage />} />
                     <Route path="/admin/goals" element={<AdminGoalsQueuePage />} />
                     <Route path="/admin/goals/:id" element={<AdminGoalDetailPage />} />

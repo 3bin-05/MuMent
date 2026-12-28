@@ -11,6 +11,24 @@ import {
   handleStorageDownloadUrl,
   handleStorageUploadUrl,
 } from "../server/storage-handlers";
+import { handleCreateSubmission, handleUpdateSubmission } from "../server/submission-handlers";
+import {
+  handleMentorDetail,
+  handleMentorQueue,
+  handleMentorSummary,
+  handleReviewGoal,
+  handleReviewSubmission,
+} from "../server/review-handlers";
+import {
+  handleAdminAllocateMentors,
+  handleAdminDemoteMentor,
+  handleAdminListMentors,
+  handleAdminMentorStudents,
+  handleAdminPromoteMentor,
+  handleAdminSearchMentorCandidates,
+  handleAdminUpdateMentor,
+  handleAutoAssignMentor,
+} from "../server/mentor-admin-handlers";
 
 async function readNodeRequestBody(req: IncomingMessage): Promise<Buffer | undefined> {
   const method = (req.method ?? "GET").toUpperCase();
@@ -55,11 +73,19 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const method = (req.method || "GET").toUpperCase();
   let webResponse: Response;
 
-  // Handle Backblaze B2 + Firebase Admin storage routes directly in Node.js serverless runtime
-  if (path.startsWith("/api/storage/")) {
+  // Handle trusted Node.js serverless routes (Backblaze B2, submissions, mentor reviews, admin mentor management)
+  const isNodeRoute =
+    path.startsWith("/api/storage/") ||
+    path.startsWith("/api/submissions/") ||
+    path.startsWith("/api/reviews/") ||
+    path.startsWith("/api/mentor/") ||
+    path.startsWith("/api/admin/mentors") ||
+    path === "/api/onboarding/assign-mentor";
+
+  if (isNodeRoute) {
     const startMs = Date.now();
     const requestId = crypto.randomUUID();
-    let operation = "storage_unknown";
+    let operation = "node_unknown";
 
     try {
       if (path === "/api/storage/upload-url" && method === "POST") {
@@ -74,13 +100,58 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       } else if (path === "/api/storage/delete-file" && method === "POST") {
         operation = "storage_delete_file";
         webResponse = await handleStorageDeleteFile(webRequest, requestId, undefined, process.env);
-      } else if (method === "DELETE") {
+      } else if (path.startsWith("/api/storage/") && method === "DELETE") {
         operation = "storage_delete_file";
         const fileId = decodeURIComponent(path.slice("/api/storage/".length));
         webResponse = await handleStorageDeleteFile(webRequest, requestId, fileId, process.env);
+      } else if (path === "/api/submissions/create" && method === "POST") {
+        operation = "submission_create";
+        webResponse = await handleCreateSubmission(webRequest, requestId, process.env);
+      } else if (path === "/api/submissions/update" && method === "POST") {
+        operation = "submission_update";
+        webResponse = await handleUpdateSubmission(webRequest, requestId, process.env);
+      } else if (path === "/api/reviews/submission" && method === "POST") {
+        operation = "review_submission";
+        webResponse = await handleReviewSubmission(webRequest, requestId, process.env);
+      } else if (path === "/api/reviews/goal" && method === "POST") {
+        operation = "review_goal";
+        webResponse = await handleReviewGoal(webRequest, requestId, process.env);
+      } else if (path === "/api/mentor/summary" && method === "GET") {
+        operation = "mentor_summary";
+        webResponse = await handleMentorSummary(webRequest, requestId, process.env);
+      } else if (path === "/api/mentor/queue" && method === "GET") {
+        operation = "mentor_queue";
+        webResponse = await handleMentorQueue(webRequest, requestId, process.env);
+      } else if (path === "/api/mentor/detail" && method === "GET") {
+        operation = "mentor_detail";
+        webResponse = await handleMentorDetail(webRequest, requestId, process.env);
+      } else if (path === "/api/admin/mentors" && method === "GET") {
+        operation = "admin_mentors_list";
+        webResponse = await handleAdminListMentors(webRequest, requestId, process.env);
+      } else if (path === "/api/admin/mentors/candidates" && method === "GET") {
+        operation = "admin_mentors_candidates";
+        webResponse = await handleAdminSearchMentorCandidates(webRequest, requestId, process.env);
+      } else if (path === "/api/admin/mentors/students" && method === "GET") {
+        operation = "admin_mentor_students";
+        webResponse = await handleAdminMentorStudents(webRequest, requestId, process.env);
+      } else if (path === "/api/admin/mentors/promote" && method === "POST") {
+        operation = "admin_mentor_promote";
+        webResponse = await handleAdminPromoteMentor(webRequest, requestId, process.env);
+      } else if (path === "/api/admin/mentors/update" && method === "POST") {
+        operation = "admin_mentor_update";
+        webResponse = await handleAdminUpdateMentor(webRequest, requestId, process.env);
+      } else if (path === "/api/admin/mentors/demote" && method === "POST") {
+        operation = "admin_mentor_demote";
+        webResponse = await handleAdminDemoteMentor(webRequest, requestId, process.env);
+      } else if (path === "/api/admin/mentors/allocate" && method === "POST") {
+        operation = "admin_mentor_allocate";
+        webResponse = await handleAdminAllocateMentors(webRequest, requestId, process.env);
+      } else if (path === "/api/onboarding/assign-mentor" && method === "POST") {
+        operation = "onboarding_assign_mentor";
+        webResponse = await handleAutoAssignMentor(webRequest, requestId, process.env);
       } else {
         webResponse = jsonResponse(
-          { error: { code: "NOT_FOUND", message: "Storage endpoint not found." } },
+          { error: { code: "NOT_FOUND", message: "Endpoint not found." } },
           404,
           requestId
         );

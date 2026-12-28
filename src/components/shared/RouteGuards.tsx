@@ -17,6 +17,7 @@ export function AuthRouteWatcher() {
         pathname.startsWith("/register") ||
         pathname.startsWith("/onboarding") ||
         pathname.startsWith("/student") ||
+        pathname.startsWith("/mentor") ||
         pathname.startsWith("/admin"))
     ) {
       ensureInit();
@@ -78,7 +79,7 @@ export function RequireAuth() {
 }
 
 export function RequireStudentOnboarded() {
-  const { isAuthenticated, isLoading, isAdmin, onboardingCompleted } = useAppAuth();
+  const { isAuthenticated, isLoading, isAdmin, isMentor, onboardingCompleted } = useAppAuth();
 
   if (isLoading) {
     return (
@@ -90,7 +91,42 @@ export function RequireStudentOnboarded() {
 
   if (!isAuthenticated) return <Navigate to="/login" replace />;
   if (isAdmin) return <Navigate to="/admin/dashboard" replace />;
+  if (isMentor) return <Navigate to="/mentor" replace />;
   if (!onboardingCompleted) return <Navigate to="/onboarding" replace />;
+
+  return <Outlet />;
+}
+
+export function RequireMentorRole() {
+  const { isAuthenticated, isLoading, isAdmin, isMentor } = useAppAuth();
+
+  if (isLoading) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center text-sm text-[#625B70]">
+        Verifying mentor access...
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  if (isAdmin) return <Navigate to="/admin/dashboard" replace />;
+
+  if (!isMentor) {
+    return (
+      <div className="mx-auto max-w-lg px-4 py-20">
+        <StatePanel
+          variant="unauthorized"
+          title="Mentor access required"
+          description="Your account does not currently hold active mentor permissions in µMENT. Contact µLearn SBC administrators if you believe this is a mistake."
+          action={
+            <Button asChild>
+              <Link to="/student/dashboard">Go to Student Portal</Link>
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
 
   return <Outlet />;
 }

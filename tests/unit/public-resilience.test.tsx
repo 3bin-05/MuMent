@@ -62,7 +62,12 @@ describe("Public website resilience", () => {
       "href",
       "https://mulearn-sbc.vercel.app"
     );
-    expect(screen.getByRole("link", { name: /AUDERE ’26/i })).toHaveAttribute("href", "/audere");
+    const audereLinks = screen.getAllByRole("link", { name: /AUDERE ’26/i });
+    expect(audereLinks.length).toBeGreaterThanOrEqual(2);
+    for (const link of audereLinks) {
+      expect(link).toHaveAttribute("href", "/audere");
+    }
+    expect(screen.queryByRole("link", { name: /^Leaderboard$/i })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /^IBS Software$/i })).toHaveAttribute(
       "href",
       "https://www.ibsplc.com"

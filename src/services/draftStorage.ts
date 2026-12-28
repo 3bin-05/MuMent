@@ -3,7 +3,7 @@ export interface SubmissionDraft {
   learningSummary: string;
   linkedinPostUrl: string;
   declaredHashtagsText: string;
-  tasks: Array<{ title: string; taskUrl: string; description: string }>;
+  tasks: Array<{ title: string; taskHashtag?: string; taskUrl: string; description: string }>;
   additionalEvidenceUrl: string;
   savedAt: string;
 }

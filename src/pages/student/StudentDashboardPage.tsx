@@ -151,7 +151,7 @@ export function StudentDashboardPage() {
           </div>
           <Link
             to="/student/goal"
-            className="inline-flex shrink-0 items-center justify-center rounded-[10px] bg-[#6D28D9] px-4 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#5B21B6]"
+            className="inline-flex w-full shrink-0 items-center justify-center rounded-[10px] bg-[#6D28D9] px-4 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#5B21B6] sm:w-auto"
           >
             Create personal goal
           </Link>
@@ -172,7 +172,7 @@ export function StudentDashboardPage() {
           </div>
           <Link
             to="/student/goal"
-            className="inline-flex shrink-0 items-center justify-center rounded-[10px] bg-[#6D28D9] px-4 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#5B21B6]"
+            className="inline-flex w-full shrink-0 items-center justify-center rounded-[10px] bg-[#6D28D9] px-4 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#5B21B6] sm:w-auto"
           >
             {goal.verificationStatus === "rejected" ? "Revise personal goal" : "Review personal goal"}
           </Link>
@@ -194,7 +194,7 @@ export function StudentDashboardPage() {
             </div>
             <Link
               to={`/student/submissions/${activeDaySubmission.id}`}
-              className="inline-flex shrink-0 items-center justify-center rounded-[10px] border border-[#D3C6E6] bg-white px-4 py-2 text-[13px] font-semibold text-[#181322] transition-colors hover:bg-[#F9F7FD]"
+              className="inline-flex w-full shrink-0 items-center justify-center rounded-[10px] border border-[#D3C6E6] bg-white px-4 py-2 text-[13px] font-semibold text-[#181322] transition-colors hover:bg-[#F9F7FD] sm:w-auto"
             >
               View / Edit Submission
             </Link>
@@ -215,7 +215,7 @@ export function StudentDashboardPage() {
             </div>
             <Link
               to="/student/submit"
-              className="inline-flex shrink-0 items-center justify-center rounded-[10px] bg-[#6D28D9] px-4 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#5B21B6]"
+              className="inline-flex w-full shrink-0 items-center justify-center rounded-[10px] bg-[#6D28D9] px-4 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#5B21B6] sm:w-auto"
             >
               Submit Day {activeWindow.dayNumber}
             </Link>
@@ -238,7 +238,7 @@ export function StudentDashboardPage() {
           </div>
           <Link
             to="/student/goal"
-            className="inline-flex shrink-0 items-center justify-center rounded-[10px] border border-[#E7E0F0] bg-white px-3.5 py-2 text-[12.5px] font-semibold text-[#181322] transition-colors hover:bg-[#F9F7FD]"
+            className="inline-flex w-full shrink-0 items-center justify-center rounded-[10px] border border-[#E7E0F0] bg-white px-3.5 py-2 text-[12.5px] font-semibold text-[#181322] transition-colors hover:bg-[#F9F7FD] sm:w-auto"
           >
             View personal goal
           </Link>

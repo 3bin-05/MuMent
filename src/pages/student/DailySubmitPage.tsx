@@ -19,7 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DeadlineCountdown } from "@/components/shared/DeadlineCountdown";
 import { EvidenceDropzone } from "@/components/shared/EvidenceDropzone";
 import { StatePanel } from "@/components/shared/StatePanel";
-import { getFirestoreDb } from "@/lib/firebase/firestore";
+import { loadOfficialTaskCatalog, TaskHashtagInput } from "@/components/shared/TaskHashtagInput";
 import { useFileUpload } from "@/hooks/useFileUpload";
 import { useStudentDashboard } from "@/hooks/useStudentDashboard";
 import { useAppAuth } from "@/providers/AuthProvider";
@@ -29,18 +29,20 @@ import {
   loadSubmissionDraft,
   saveSubmissionDraft,
 } from "@/services/draftStorage";
-import { submitDailyActivity } from "@/services/submission.service";
+import { createSubmissionViaServer } from "@/services/mentor.service";
+import { mapSubmissionDoc } from "@/services/submission.service";
 import { formatIstDateTime } from "@shared/challenge-time";
 import { parseHashtagInput, hasAllRequiredHashtags } from "@shared/validation/schemas";
 
 interface TaskDraft {
   title: string;
+  taskHashtag: string;
   taskUrl: string;
   description: string;
 }
 
 export function DailySubmitPage() {
-  const { user, studentProfile, getAccessToken } = useAppAuth();
+  const { user, getAccessToken } = useAppAuth();
   const { data, isLoading, isError, error, refetch } = useStudentDashboard();
   const queryClient = useQueryClient();
 
@@ -48,7 +50,9 @@ export function DailySubmitPage() {
   const [learningSummary, setLearningSummary] = useState("");
   const [linkedinPostUrl, setLinkedinPostUrl] = useState("");
   const [declaredHashtagsText, setDeclaredHashtagsText] = useState("");
-  const [tasks, setTasks] = useState<TaskDraft[]>([{ title: "", taskUrl: "", description: "" }]);
+  const [tasks, setTasks] = useState<TaskDraft[]>([
+    { title: "", taskHashtag: "", taskUrl: "", description: "" },
+  ]);
   const [additionalEvidenceUrl, setAdditionalEvidenceUrl] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [copiedTags, setCopiedTags] = useState(false);
@@ -86,7 +90,17 @@ export function DailySubmitPage() {
       setLearningSummary(saved.learningSummary);
       setLinkedinPostUrl(saved.linkedinPostUrl);
       setDeclaredHashtagsText(saved.declaredHashtagsText);
-      if (saved.tasks.length > 0) setTasks(saved.tasks);
+      if (saved.tasks.length > 0) {
+        setTasks(
+          saved.tasks.map((t) => ({
+            title: t.title,
+            taskHashtag:
+              "taskHashtag" in t && typeof t.taskHashtag === "string" ? t.taskHashtag : "",
+            taskUrl: t.taskUrl,
+            description: t.description,
+          }))
+        );
+      }
       setAdditionalEvidenceUrl(saved.additionalEvidenceUrl);
     } else if (challenge) {
       setDeclaredHashtagsText(challenge.requiredHashtags.join(" "));
@@ -236,8 +250,7 @@ export function DailySubmitPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const db = getFirestoreDb();
-    if (!db || !user || !challenge) return;
+    if (!user || !challenge) return;
     if (fileUpload.isBusy) {
       setSubmitError("Please wait for your attachment upload and verification to finish.");
       return;
@@ -252,47 +265,63 @@ export function DailySubmitPage() {
       return;
     }
 
-    const validTasks = tasks
+    const nonEmptyTasks = tasks
       .map((t) => ({
         title: t.title.trim(),
+        taskHashtag: t.taskHashtag.trim(),
         taskUrl: t.taskUrl.trim(),
         description: t.description.trim(),
       }))
-      .filter((t) => t.title.length > 0);
+      .filter((t) => t.title.length > 0 || t.taskHashtag.length > 0);
 
-    if (validTasks.length === 0) {
-      setSubmitError("Add at least one completed µLearn dashboard task.");
+    if (nonEmptyTasks.length === 0) {
+      setSubmitError("Add at least one completed µLearn dashboard task with its official hashtag.");
       return;
+    }
+
+    // Validate EVERY submitted task hashtag against the official CSV-derived catalog before sending
+    let catalog;
+    try {
+      catalog = await loadOfficialTaskCatalog();
+    } catch {
+      setSubmitError("Official µLearn task catalog could not be loaded. Please refresh and retry.");
+      return;
+    }
+
+    const validatedTasks: TaskDraft[] = [];
+    for (const t of nonEmptyTasks) {
+      if (!t.title) {
+        setSubmitError("Each µLearn task must include a title.");
+        return;
+      }
+      const canonical = catalog.getCanonicalHashtag(t.taskHashtag);
+      if (!canonical) {
+        setSubmitError(
+          "Invalid µLearn task hashtag. Select a valid task hashtag from the official µLearn task list."
+        );
+        return;
+      }
+      validatedTasks.push({
+        ...t,
+        taskHashtag: canonical,
+      });
     }
 
     setSubmitting(true);
     try {
-      const committed = await submitDailyActivity({
-        db,
-        uid: user.id,
-        enrollmentId: data.enrollmentId,
-        challenge,
-        schedule: data.schedule,
-        goalStatus: goal.verificationStatus,
-        existingSubmissions: data.submissions,
-        attachment: fileUpload.attachment,
-        studentDisplay: {
-          studentName: user.fullName,
-          studentEmail: user.email,
-          studentMuId: studentProfile?.muId ?? null,
-          studentDepartment: studentProfile?.department ?? null,
-          studentDivision: studentProfile?.division ?? null,
-        },
-        input: {
-          activityDescription: activityDescription.trim(),
-          learningSummary: learningSummary.trim(),
-          linkedinPostUrl: linkedinPostUrl.trim(),
-          declaredHashtags,
-          tasks: validTasks,
-          evidenceFileId: fileUpload.attachment?.fileId ?? null,
-          additionalEvidenceUrl: additionalEvidenceUrl.trim(),
-        },
+      const response = await createSubmissionViaServer(getAccessToken, {
+        challengeId: challenge.id,
+        activityDescription: activityDescription.trim(),
+        learningSummary: learningSummary.trim(),
+        linkedinPostUrl: linkedinPostUrl.trim(),
+        declaredHashtags,
+        tasks: validatedTasks,
+        evidenceFileId: fileUpload.attachment?.fileId ?? null,
+        additionalEvidenceUrl: additionalEvidenceUrl.trim(),
       });
+
+      const rawSub = response.submission;
+      const committed = mapSubmissionDoc(String(rawSub["id"] ?? ""), rawSub, false);
 
       clearSubmissionDraft(user.id, activeWindow.id);
       setConfirmedResult({
@@ -321,7 +350,7 @@ export function DailySubmitPage() {
       setSubmitError(
         err instanceof Error
           ? err.message
-          : "Network or Firestore error occurred. Your local draft is preserved."
+          : "Network or server error occurred. Your local draft is preserved."
       );
     } finally {
       setSubmitting(false);
@@ -389,7 +418,7 @@ export function DailySubmitPage() {
         </Card>
 
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between gap-3">
+          <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <CardTitle className="text-lg">2. µLearn Dashboard Tasks (Mandatory)</CardTitle>
               <CardDescription>
@@ -402,7 +431,10 @@ export function DailySubmitPage() {
               variant="outline"
               size="sm"
               onClick={() =>
-                setTasks((prev) => [...prev, { title: "", taskUrl: "", description: "" }])
+                setTasks((prev) => [
+                  ...prev,
+                  { title: "", taskHashtag: "", taskUrl: "", description: "" },
+                ])
               }
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
@@ -430,6 +462,20 @@ export function DailySubmitPage() {
                       Remove
                     </Button>
                   )}
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor={`task-hashtag-${idx}`}>
+                    Official µLearn task hashtag (Required)
+                  </Label>
+                  <TaskHashtagInput
+                    id={`task-hashtag-${idx}`}
+                    value={task.taskHashtag}
+                    onChange={(nextVal) =>
+                      setTasks((prev) =>
+                        prev.map((t, i) => (i === idx ? { ...t, taskHashtag: nextVal } : t))
+                      )
+                    }
+                  />
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1">
@@ -563,7 +609,7 @@ export function DailySubmitPage() {
           <p className="text-xs text-[#625B70]">
             Unsent drafts save locally; consistency counts only after Firestore server commit.
           </p>
-          <Button type="submit" size="lg" disabled={submitting || fileUpload.isBusy}>
+          <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={submitting || fileUpload.isBusy}>
             {submitting
               ? "Committing submission..."
               : fileUpload.isBusy

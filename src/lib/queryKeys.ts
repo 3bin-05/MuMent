@@ -26,8 +26,33 @@ export const queryKeys = {
     dashboard: (uid: string | null | undefined) =>
       ["student", uid ?? "anonymous", "dashboard"] as const,
   },
+  mentor: {
+    all: (uid: string | null | undefined) => ["mentor", uid ?? "anonymous"] as const,
+    summary: (uid: string | null | undefined) =>
+      ["mentor", uid ?? "anonymous", "summary"] as const,
+    submissions: (
+      uid: string | null | undefined,
+      status: string,
+      sort: string,
+      search: string,
+      day: string,
+      cursor: string
+    ) => ["mentor", uid ?? "anonymous", "submissions", status, sort, search, day, cursor] as const,
+    personalGoals: (
+      uid: string | null | undefined,
+      status: string,
+      sort: string,
+      search: string,
+      cursor: string
+    ) => ["mentor", uid ?? "anonymous", "personal-goals", status, sort, search, cursor] as const,
+    detail: (uid: string | null | undefined, type: "submission" | "goal", id: string) =>
+      ["mentor", uid ?? "anonymous", type, id] as const,
+  },
   admin: {
     all: ["admin"] as const,
+    mentors: ["admin", "mentor-management"] as const,
+    mentorCandidates: (q: string) => ["admin", "mentor-candidates", q] as const,
+    mentorStudents: (mentorId: string) => ["admin", "mentor-students", mentorId] as const,
     aggregates: (challengeId: string) => ["admin", "aggregates", challengeId] as const,
     overview: (challengeId: string) => ["admin", "overview", challengeId] as const,
     participants: (challengeId: string) => ["admin", "participants", challengeId] as const,
@@ -62,6 +87,9 @@ export const QUERY_STALE_TIMES = {
   ADMIN_QUEUE: 60_000,
   /** Admin audit logs & settings. */
   ADMIN_AUDIT: 2 * 60_000,
+  /** Mentor review queues & summary badge. */
+  MENTOR_QUEUE: 45_000,
+  MENTOR_SUMMARY: 30_000,
 } as const;
 
 export const QUERY_GC_TIMES = {

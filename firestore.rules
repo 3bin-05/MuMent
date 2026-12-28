@@ -16,6 +16,10 @@ service cloud.firestore {
       return /databases/$(database)/documents/users/$(uid);
     }
 
+    function mentorPath(uid) {
+      return /databases/$(database)/documents/mentors/$(uid);
+    }
+
     function isActiveUser() {
       return signedIn()
         && exists(userPath(request.auth.uid))
@@ -32,13 +36,34 @@ service cloud.firestore {
         && get(userPath(request.auth.uid)).data.role == 'user';
     }
 
+    function isMentor() {
+      return isActiveUser()
+        && get(userPath(request.auth.uid)).data.role == 'mentor';
+    }
+
+    function isActiveMentor() {
+      return isMentor()
+        && exists(mentorPath(request.auth.uid))
+        && get(mentorPath(request.auth.uid)).data.isActive == true;
+    }
+
+    function isAssignedMentor(mentorUid) {
+      return isActiveMentor() && mentorUid == request.auth.uid;
+    }
+
     // -------------------------------------------------------------------------
-    // users/{uid}: Strictly enforces default role='user' and immutable roles.
-    // Only manual Firebase Console operators may change `role` or `accountStatus`.
+    // users/{uid}: Enforces default role='user' and immutable role/assignedMentorId.
+    // Mentor promotion/demotion & allocation run exclusively via Firebase Admin SDK.
     // -------------------------------------------------------------------------
     match /users/{uid} {
-      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
-      allow list: if isAdmin();
+      allow get: if signedIn() && (
+        request.auth.uid == uid
+        || isAdmin()
+        || (resource != null && isAssignedMentor(resource.data.get('assignedMentorId', '')))
+      );
+      allow list: if isAdmin() || (
+        isActiveMentor() && resource.data.get('assignedMentorId', '') == request.auth.uid
+      );
 
       allow create: if signedIn()
         && request.auth.uid == uid
@@ -65,13 +90,25 @@ service cloud.firestore {
         && request.resource.data.normalizedEmail == resource.data.normalizedEmail
         && request.resource.data.role == resource.data.role
         && request.resource.data.accountStatus == resource.data.accountStatus
+        && request.resource.data.get('assignedMentorId', null) == resource.data.get('assignedMentorId', null)
         && (resource.data.onboardingCompleted == false || request.resource.data.onboardingCompleted == true);
 
       allow delete: if false;
     }
 
     // -------------------------------------------------------------------------
+    // mentors/{mentorUid}: Managed strictly by trusted backend Admin SDK.
+    // Mentors may read ONLY their own summary record.
+    // -------------------------------------------------------------------------
+    match /mentors/{mentorUid} {
+      allow get: if isAdmin() || (signedIn() && request.auth.uid == mentorUid);
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
     // studentProfiles/{uid}: Private to owning student and active admins.
+    // Assigned mentors receive only verification-necessary fields via /api/mentor/*.
     // -------------------------------------------------------------------------
     match /studentProfiles/{uid} {
       allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
@@ -96,7 +133,8 @@ service cloud.firestore {
         ])
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.muId == resource.data.muId
-        && request.resource.data.normalizedMuId == resource.data.normalizedMuId;
+        && request.resource.data.normalizedMuId == resource.data.normalizedMuId
+        && request.resource.data.get('assignedMentorId', null) == resource.data.get('assignedMentorId', null);
 
       allow delete: if false;
     }
@@ -150,24 +188,33 @@ service cloud.firestore {
 
     // -------------------------------------------------------------------------
     // personalGoals/{enrollmentId}
+    // Students can create/revise unapproved goals without touching review/assignment fields.
+    // Mentors may read ONLY goals belonging to their assigned students.
+    // Mentor approvals/rejections run atomically via trusted backend /api/reviews/goal.
     // -------------------------------------------------------------------------
     match /personalGoals/{enrollmentId} {
       allow get: if signedIn() && (
         (resource == null && enrollmentId.matches('.*_' + request.auth.uid))
         || (resource != null && resource.data.uid == request.auth.uid)
         || isAdmin()
+        || (resource != null && isAssignedMentor(resource.data.get('assignedMentorId', '')))
       );
-      allow list: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow list: if isAdmin()
+        || (signedIn() && resource.data.uid == request.auth.uid)
+        || (isActiveMentor() && resource.data.get('assignedMentorId', '') == request.auth.uid);
 
       allow create: if isStudent()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.enrollmentId == enrollmentId
         && enrollmentId == request.resource.data.challengeId + '_' + request.auth.uid
         && request.resource.data.verificationStatus == 'pending_review'
+        && request.resource.data.reviewerUid == null
+        && request.resource.data.get('reviewedBy', null) == null
+        && request.resource.data.get('reviewedByRole', null) == null
+        && request.resource.data.get('assignedMentorId', null) == null
         && request.resource.data.version == 1;
 
       allow update: if (
-        // Student revising unapproved/rejected goal
         (isStudent()
           && resource.data.uid == request.auth.uid
           && resource.data.verificationStatus != 'approved'
@@ -176,9 +223,11 @@ service cloud.firestore {
           && request.resource.data.enrollmentId == resource.data.enrollmentId
           && request.resource.data.challengeId == resource.data.challengeId
           && request.resource.data.reviewerUid == null
+          && request.resource.data.get('reviewedBy', null) == null
+          && request.resource.data.get('reviewedByRole', null) == null
+          && request.resource.data.get('assignedMentorId', null) == resource.data.get('assignedMentorId', null)
           && request.resource.data.version == resource.data.version + 1)
         ||
-        // Admin approving or rejecting goal with optimistic version bump
         (isAdmin()
           && request.resource.data.uid == resource.data.uid
           && request.resource.data.enrollmentId == resource.data.enrollmentId
@@ -192,78 +241,41 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
-    // submissions/{enrollmentId_day_NN}: Server-enforced deadlines & goal gate.
+    // submissions/{enrollmentId_day_NN}
+    // IMPORTANT: Direct client creates & student updates are BLOCKED so no client
+    // can bypass trusted server-side official CSV µLearn task hashtag validation.
+    // All student submissions/edits go through POST /api/submissions/create|update.
+    // Mentor & admin reviews go through POST /api/reviews/submission.
     // -------------------------------------------------------------------------
-    function expectedSubmissionId(enrollmentId, dayNumber) {
-      return enrollmentId + '_day_' + (dayNumber < 10 ? '0' + string(dayNumber) : string(dayNumber));
-    }
-
-    function daySchedule(challengeId, dayId) {
-      return get(/databases/$(database)/documents/challenges/$(challengeId)/days/$(dayId)).data;
-    }
-
-    function goalApproved(enrollmentId) {
-      return exists(/databases/$(database)/documents/personalGoals/$(enrollmentId))
-        && get(/databases/$(database)/documents/personalGoals/$(enrollmentId)).data.verificationStatus == 'approved';
-    }
-
     match /submissions/{submissionId} {
       allow get: if signedIn() && (
         (resource == null && submissionId.matches('.*_' + request.auth.uid + '_day_[0-9]+'))
         || (resource != null && resource.data.uid == request.auth.uid)
         || isAdmin()
+        || (resource != null && isAssignedMentor(resource.data.get('assignedMentorId', '')))
       );
-      allow list: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow list: if isAdmin()
+        || (signedIn() && resource.data.uid == request.auth.uid)
+        || (isActiveMentor() && resource.data.get('assignedMentorId', '') == request.auth.uid);
 
-      allow create: if isStudent()
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.enrollmentId == request.resource.data.challengeId + '_' + request.auth.uid
-        && submissionId == expectedSubmissionId(request.resource.data.enrollmentId, request.resource.data.dayNumber)
-        && goalApproved(request.resource.data.enrollmentId)
-        && exists(/databases/$(database)/documents/challenges/$(request.resource.data.challengeId)/days/$(request.resource.data.dayId))
-        && request.time >= daySchedule(request.resource.data.challengeId, request.resource.data.dayId).submissionOpenAt
-        && request.time < daySchedule(request.resource.data.challengeId, request.resource.data.dayId).effectiveCloseAt
-        && request.resource.data.status == 'pending_review'
-        && request.resource.data.submittedAt == request.time
-        && request.resource.data.version == 1
-        && request.resource.data.muLearnTasks is list
-        && request.resource.data.muLearnTasks.size() >= 1
-        && request.resource.data.muLearnTasks.size() <= 10;
-
-      allow update: if (
-        // Student editing own non-verified submission within open window
-        (isStudent()
-          && resource.data.uid == request.auth.uid
-          && resource.data.status != 'verified'
-          && request.resource.data.status == 'pending_review'
-          && request.resource.data.uid == resource.data.uid
-          && request.resource.data.enrollmentId == resource.data.enrollmentId
-          && request.resource.data.challengeId == resource.data.challengeId
-          && request.resource.data.dayId == resource.data.dayId
-          && request.resource.data.dayNumber == resource.data.dayNumber
-          && request.resource.data.submittedAt == resource.data.submittedAt
-          && request.resource.data.version == resource.data.version + 1
-          && request.time >= daySchedule(resource.data.challengeId, resource.data.dayId).submissionOpenAt
-          && request.time < daySchedule(resource.data.challengeId, resource.data.dayId).effectiveCloseAt)
-        ||
-        // Admin verifying or rejecting submission with optimistic version lock
-        (isAdmin()
-          && request.resource.data.uid == resource.data.uid
-          && request.resource.data.enrollmentId == resource.data.enrollmentId
-          && request.resource.data.challengeId == resource.data.challengeId
-          && request.resource.data.dayId == resource.data.dayId
-          && request.resource.data.dayNumber == resource.data.dayNumber
-          && request.resource.data.submittedAt == resource.data.submittedAt
-          && request.resource.data.status in ['verified', 'rejected']
-          && request.resource.data.reviewerUid == request.auth.uid
-          && request.resource.data.version == resource.data.version + 1)
-      );
+      // Force creation & student updates through trusted backend API (official hashtag validation)
+      allow create: if false;
+      allow update: if isAdmin()
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.enrollmentId == resource.data.enrollmentId
+        && request.resource.data.challengeId == resource.data.challengeId
+        && request.resource.data.dayId == resource.data.dayId
+        && request.resource.data.dayNumber == resource.data.dayNumber
+        && request.resource.data.submittedAt == resource.data.submittedAt
+        && request.resource.data.status in ['verified', 'rejected']
+        && request.resource.data.reviewerUid == request.auth.uid
+        && request.resource.data.version == resource.data.version + 1;
 
       allow delete: if false;
     }
 
     // -------------------------------------------------------------------------
-    // progress/{enrollmentId}: Derived authoritative summary; admin-writable only.
+    // progress/{enrollmentId}: Derived authoritative summary; admin/server writable only.
     // -------------------------------------------------------------------------
     match /progress/{enrollmentId} {
       allow get: if signedIn() && (
@@ -289,15 +301,19 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
-    // evidence/{evidenceId}: Private media metadata owned by uploader/admins.
-    // Backblaze B2 records (`provider == 'backblaze-b2'`) are created, verified,
-    // and deleted ONLY by trusted Vercel serverless endpoints (Firebase Admin SDK).
-    // Students may only transition a verified B2 upload to `attached` with a submissionId.
-    // Legacy Cloudinary records remain supported for avatars & existing evidence.
+    // evidence/{evidenceId}: Private media metadata owned by uploader/admins
+    // and readable by currently assigned active mentors ONLY.
     // -------------------------------------------------------------------------
     match /evidence/{evidenceId} {
       allow get: if signedIn() && (
-        (resource != null && resource.data.ownerUid == request.auth.uid) || isAdmin()
+        (resource != null && resource.data.ownerUid == request.auth.uid)
+        || isAdmin()
+        || (
+          resource != null
+          && isActiveMentor()
+          && exists(userPath(resource.data.ownerUid))
+          && get(userPath(resource.data.ownerUid)).data.get('assignedMentorId', '') == request.auth.uid
+        )
       );
       allow list: if isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
 
@@ -330,10 +346,12 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
-    // Admin-only collections: verificationLogs, auditLogs, challengeIncidents
+    // Review & Audit collections
     // -------------------------------------------------------------------------
     match /verificationLogs/{reviewId} {
-      allow read: if isAdmin() || (signedIn() && resource.data.studentUid == request.auth.uid);
+      allow read: if isAdmin()
+        || (signedIn() && resource.data.studentUid == request.auth.uid)
+        || (isActiveMentor() && resource.data.reviewerUid == request.auth.uid);
       allow create: if isAdmin() && request.resource.data.reviewerUid == request.auth.uid;
       allow update, delete: if false;
     }

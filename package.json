@@ -26,6 +26,7 @@
     "backup:export": "tsx --tsconfig tsconfig.node.json scripts/backup-firestore.ts export",
     "backup:restore": "tsx --tsconfig tsconfig.node.json scripts/backup-firestore.ts restore",
     "cf:types": "wrangler types",
+    "catalog:generate": "tsx --tsconfig tsconfig.node.json scripts/generate-task-catalog.ts",
     "check:bundle": "tsx --tsconfig tsconfig.node.json scripts/check-bundle-secrets.ts"
   },
   "dependencies": {

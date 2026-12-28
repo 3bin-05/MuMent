@@ -96,7 +96,9 @@ export async function requireVerifiedFirebaseUser(
     fields?: Record<string, Record<string, unknown>>;
   };
 
-  const role: UserRole = readFirestoreString(fsDoc.fields, "role") === "admin" ? "admin" : "user";
+  const rawRole = readFirestoreString(fsDoc.fields, "role");
+  const role: UserRole =
+    rawRole === "admin" ? "admin" : rawRole === "mentor" ? "mentor" : "user";
   const accountStatus =
     readFirestoreString(fsDoc.fields, "accountStatus") === "disabled" ? "disabled" : "active";
 

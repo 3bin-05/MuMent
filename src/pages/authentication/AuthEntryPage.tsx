@@ -7,6 +7,7 @@ export function AuthEntryPage({ mode }: { mode: "login" | "register" }) {
     isAuthenticated,
     isLoading,
     isAdmin,
+    isMentor,
     onboardingCompleted,
     firebaseReady,
     signIn,
@@ -16,6 +17,7 @@ export function AuthEntryPage({ mode }: { mode: "login" | "register" }) {
 
   if (!isLoading && isAuthenticated) {
     if (isAdmin) return <Navigate to="/admin/dashboard" replace />;
+    if (isMentor) return <Navigate to="/mentor" replace />;
     if (!onboardingCompleted) return <Navigate to="/onboarding" replace />;
     return <Navigate to="/student/dashboard" replace />;
   }

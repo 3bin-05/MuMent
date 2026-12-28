@@ -56,7 +56,9 @@ export async function requireVerifiedAdminCaller(
   }
 
   const data = (userSnap.data() ?? {}) as Record<string, unknown>;
-  const role: UserRole = data["role"] === "admin" ? "admin" : "user";
+  const rawRole = data["role"];
+  const role: UserRole =
+    rawRole === "admin" ? "admin" : rawRole === "mentor" ? "mentor" : "user";
   const accountStatus = data["accountStatus"] === "disabled" ? "disabled" : "active";
 
   if (accountStatus !== "active") {
@@ -67,4 +69,42 @@ export async function requireVerifiedAdminCaller(
   }
 
   return { uid, email, role, accountStatus };
+}
+
+/**
+ * Asserts caller is an active admin, or an active mentor whose `mentors/{uid}` record
+ * is currently active (protects against stale sessions immediately after deactivation/demotion).
+ */
+export async function requireActiveReviewer(
+  caller: VerifiedAdminCaller,
+  env: NodeJS.ProcessEnv = process.env
+): Promise<{ isAdmin: boolean; isMentor: boolean }> {
+  if (caller.role === "admin") {
+    return { isAdmin: true, isMentor: false };
+  }
+  if (caller.role !== "mentor") {
+    throw new ForbiddenError(
+      "REVIEWER_REQUIRED",
+      "Only authorized mentors or administrators can perform this action."
+    );
+  }
+  const db = getFirebaseAdminDb(env);
+  const mentorSnap = await db.collection("mentors").doc(caller.uid).get();
+  const mentorData = (mentorSnap.data() ?? {}) as Record<string, unknown>;
+  if (!mentorSnap.exists || mentorData["isActive"] !== true) {
+    throw new ForbiddenError(
+      "MENTOR_INACTIVE",
+      "Your mentor access is currently inactive. Contact µLearn SBC administrators."
+    );
+  }
+  return { isAdmin: false, isMentor: true };
+}
+
+export function requireAdmin(caller: VerifiedAdminCaller): void {
+  if (caller.role !== "admin") {
+    throw new ForbiddenError(
+      "ADMIN_REQUIRED",
+      "Administrator privileges are required for this operation."
+    );
+  }
 }

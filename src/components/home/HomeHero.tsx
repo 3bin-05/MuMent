@@ -13,10 +13,25 @@ export function HomeHero({ programmeName, ctaPath, isAuthenticated }: HomeHeroPr
       id="challenge"
       className="relative flex flex-col justify-between overflow-hidden bg-white lg:min-h-[calc(100dvh-4rem)]"
     >
-      {/* Wide, lower-profile 6-tier stepped pixel-pyramid backdrop */}
+      {/* Subtle mobile/tablet architectural grid spanning softly behind headline & µ */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-[140px] flex h-[280px] justify-center overflow-hidden [mask-image:linear-gradient(to_right,transparent_0%,black_5%,black_95%,transparent_100%)] lg:top-0 lg:h-[78%] lg:min-h-[500px] lg:max-h-[575px]"
+        className="pointer-events-none absolute inset-x-0 top-0 bottom-[76px] opacity-80 lg:hidden"
+        style={{
+          backgroundImage:
+            "linear-gradient(to right, #F1EFF6 1px, transparent 1px), linear-gradient(to bottom, #F1EFF6 1px, transparent 1px)",
+          backgroundSize: "40px 40px",
+          maskImage:
+            "linear-gradient(to bottom, transparent 0%, black 16%, black 88%, transparent 100%)",
+          WebkitMaskImage:
+            "linear-gradient(to bottom, transparent 0%, black 16%, black 88%, transparent 100%)",
+        }}
+      />
+
+      {/* Desktop wide, lower-profile 6-tier inverted stepped pixel-pyramid backdrop */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 hidden h-[78%] min-h-[500px] max-h-[575px] justify-center overflow-hidden [mask-image:linear-gradient(to_right,transparent_0%,black_5%,black_95%,transparent_100%)] lg:flex"
       >
         <svg
           className="h-full w-full"
@@ -126,9 +141,77 @@ export function HomeHero({ programmeName, ctaPath, isAuthenticated }: HomeHeroPr
             </p>
           </div>
 
-          {/* Center column: Interactive glossy 3D µ centerpiece */}
-          <div className="order-2 flex items-center justify-center py-1 lg:order-none lg:col-start-2 lg:row-start-1 lg:mt-0 lg:-translate-y-10 lg:self-center lg:justify-self-center lg:py-0">
-            <InteractiveHeroMu />
+          {/* Center column: Interactive glossy 3D µ centerpiece with mobile bottom-to-up staircase */}
+          <div className="relative order-2 flex items-center justify-center pt-5 pb-2 lg:order-none lg:col-start-2 lg:row-start-1 lg:mt-0 lg:-translate-y-10 lg:self-center lg:justify-self-center lg:py-0">
+            {/* Mobile & tablet bottom-to-up stepped purple staircase */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-0 left-1/2 flex h-[250px] w-screen max-w-[768px] -translate-x-1/2 items-end justify-center overflow-hidden [mask-image:linear-gradient(to_right,transparent_0%,black_8%,black_92%,transparent_100%)] sm:h-[290px] lg:hidden"
+            >
+              <svg
+                className="h-full w-full"
+                viewBox="0 0 560 280"
+                fill="none"
+                preserveAspectRatio="xMidYMax slice"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <defs>
+                  <linearGradient
+                    id="mobileStaircaseUpGrad"
+                    x1="280"
+                    y1="280"
+                    x2="280"
+                    y2="36"
+                    gradientUnits="userSpaceOnUse"
+                  >
+                    <stop offset="0%" stopColor="#EDE9FE" stopOpacity="0.22" />
+                    <stop offset="18%" stopColor="#C084FC" stopOpacity="0.58" />
+                    <stop offset="52%" stopColor="#A855F7" stopOpacity="0.62" />
+                    <stop offset="82%" stopColor="#D8B4FE" stopOpacity="0.58" />
+                    <stop offset="100%" stopColor="#F5EEFE" stopOpacity="0.24" />
+                  </linearGradient>
+                  <radialGradient id="mobileMuGlow" cx="50%" cy="62%" r="38%">
+                    <stop offset="0%" stopColor="#9333EA" stopOpacity="0.38" />
+                    <stop offset="58%" stopColor="#A855F7" stopOpacity="0.16" />
+                    <stop offset="100%" stopColor="#A855F7" stopOpacity="0" />
+                  </radialGradient>
+                </defs>
+
+                {/* Symmetric bottom-to-up stepped purple staircase rising behind the µ icon */}
+                <path
+                  d="M0 280V240H40V200H80V160H120V120H160V80H200V40H360V80H400V120H440V160H480V200H520V240H560V280H0Z"
+                  fill="url(#mobileStaircaseUpGrad)"
+                />
+
+                {/* Crisp translucent white pixel-block grid lines inside the stairs */}
+                <g stroke="#FFFFFF" strokeOpacity="0.52" strokeWidth="1">
+                  <line x1="40" y1="240" x2="40" y2="280" />
+                  <line x1="80" y1="200" x2="80" y2="280" />
+                  <line x1="120" y1="160" x2="120" y2="280" />
+                  <line x1="160" y1="120" x2="160" y2="280" />
+                  <line x1="200" y1="80" x2="200" y2="280" />
+                  <line x1="240" y1="40" x2="240" y2="280" />
+                  <line x1="280" y1="40" x2="280" y2="280" />
+                  <line x1="320" y1="40" x2="320" y2="280" />
+                  <line x1="360" y1="40" x2="360" y2="280" />
+                  <line x1="400" y1="80" x2="400" y2="280" />
+                  <line x1="440" y1="120" x2="440" y2="280" />
+                  <line x1="480" y1="160" x2="480" y2="280" />
+                  <line x1="520" y1="200" x2="520" y2="280" />
+                  <line x1="40" y1="240" x2="520" y2="240" />
+                  <line x1="80" y1="200" x2="480" y2="200" />
+                  <line x1="120" y1="160" x2="440" y2="160" />
+                  <line x1="160" y1="120" x2="400" y2="120" />
+                  <line x1="200" y1="80" x2="360" y2="80" />
+                </g>
+
+                <rect x="80" y="60" width="400" height="220" fill="url(#mobileMuGlow)" />
+              </svg>
+            </div>
+
+            <div className="relative z-10">
+              <InteractiveHeroMu />
+            </div>
           </div>
 
           {/* CTA button: full-width dark pill on mobile, bottom-center pill on desktop */}

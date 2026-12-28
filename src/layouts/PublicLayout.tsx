@@ -11,18 +11,21 @@ const NAV_LINKS = [
   { to: "/about", label: "About" },
   { to: "/how-it-works", label: "How It Works" },
   { to: "/rules", label: "Rules" },
+  { to: "/audere", label: "AUDERE ’26" },
   { to: "/faq", label: "FAQ" },
 ];
 
 export function PublicLayout() {
   const { pathname } = useLocation();
-  const { isAuthenticated, isAdmin, onboardingCompleted } = useAppAuth();
+  const { isAuthenticated, isAdmin, isMentor, onboardingCompleted } = useAppAuth();
 
   const portalPath = isAdmin
     ? "/admin/dashboard"
-    : onboardingCompleted
-      ? "/student/dashboard"
-      : "/onboarding";
+    : isMentor
+      ? "/mentor"
+      : onboardingCompleted
+        ? "/student/dashboard"
+        : "/onboarding";
 
   return (
     <div className="flex min-h-screen flex-col bg-white text-[#181322]">

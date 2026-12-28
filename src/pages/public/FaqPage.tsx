@@ -51,12 +51,15 @@ export function FaqPage() {
 
   const isAuthenticated = auth?.isAuthenticated ?? false;
   const isAdmin = auth?.isAdmin ?? false;
+  const isMentor = auth?.isMentor ?? false;
   const onboardingCompleted = auth?.onboardingCompleted ?? false;
   const portalPath = isAdmin
     ? "/admin/dashboard"
-    : onboardingCompleted
-      ? "/student/dashboard"
-      : "/onboarding";
+    : isMentor
+      ? "/mentor"
+      : onboardingCompleted
+        ? "/student/dashboard"
+        : "/onboarding";
 
   const requiredHashtags = data?.challenge.requiredHashtags;
 
@@ -420,14 +423,14 @@ export function FaqPage() {
                       </Link>
                     </div>
 
-                    <div className="flex w-full shrink-0 justify-end sm:w-44 md:w-52">
+                    <div className="flex w-full shrink-0 justify-center sm:w-44 sm:justify-end md:w-52">
                       <img
                         src={faqChatBubblesImg}
                         alt="3D lavender chat bubbles illustration"
                         loading="lazy"
                         decoding="async"
                         draggable={false}
-                        className="h-32 w-auto object-contain mix-blend-multiply select-none sm:h-36"
+                        className="h-24 w-auto object-contain mix-blend-multiply select-none sm:h-36"
                       />
                     </div>
                   </div>

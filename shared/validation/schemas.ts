@@ -230,6 +230,11 @@ export const personalGoalSchema = z
 export const submissionTaskInputSchema = z
   .object({
     title: z.string().trim().min(2, "µLearn task title is required").max(250),
+    taskHashtag: z
+      .string()
+      .trim()
+      .min(2, "Official µLearn task hashtag is required")
+      .max(120, "Task hashtag is too long"),
     taskUrl: safeOptionalHttpUrlSchema,
     description: z.string().trim().max(500).optional().default(""),
   })

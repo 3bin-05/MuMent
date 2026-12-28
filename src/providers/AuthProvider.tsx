@@ -25,6 +25,7 @@ function isAuthRequiredPath(pathname: string): boolean {
     pathname.startsWith("/register") ||
     pathname.startsWith("/onboarding") ||
     pathname.startsWith("/student") ||
+    pathname.startsWith("/mentor") ||
     pathname.startsWith("/admin")
   );
 }
@@ -69,6 +70,7 @@ export interface AuthContextValue {
   isAuthenticated: boolean;
   isLoading: boolean;
   isAdmin: boolean;
+  isMentor: boolean;
   onboardingCompleted: boolean;
   authError: string | null;
   firebaseReady: boolean;
@@ -282,6 +284,8 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
               }
               if (prevRoleRef.current && prevRoleRef.current !== updatedUser.role) {
                 void resetUserQueryCache(queryClient);
+                // Force-refresh ID token immediately when role changes dynamically (promotion/demotion)
+                void fbUser.getIdToken(true).catch(() => {});
               }
               prevRoleRef.current = updatedUser.role;
               setAppUser(updatedUser);
@@ -291,8 +295,8 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
             }
           );
 
-          // Only attach profile & unread notification listeners for active non-admin onboarded students
-          if (ensured.role !== "admin" && ensured.onboardingCompleted) {
+          // Only attach profile & unread notification listeners for active student accounts
+          if (ensured.role === "user" && ensured.onboardingCompleted) {
             unsubscribeProfileDoc = onSnapshot(
               doc(db, "studentProfiles", fbUser.uid),
               (snap) => {
@@ -434,6 +438,7 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
       isAuthenticated: Boolean(firebaseUser && appUser && appUser.accountStatus === "active"),
       isLoading,
       isAdmin: appUser?.role === "admin",
+      isMentor: appUser?.role === "mentor",
       onboardingCompleted: Boolean(appUser?.onboardingCompleted),
       authError,
       firebaseReady,

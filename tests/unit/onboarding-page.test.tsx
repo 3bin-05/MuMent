@@ -96,6 +96,7 @@ describe("OnboardingPage 4-step registration redesign", () => {
       isAuthenticated: true,
       isLoading: false,
       isAdmin: false,
+      isMentor: false,
       onboardingCompleted: false,
       authError: null,
       firebaseReady: true,

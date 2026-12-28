@@ -85,6 +85,9 @@ function toIsoString(val: unknown): string {
 
 export function mapFirestoreUserDoc(uid: string, data: Record<string, unknown>): AppUser {
   const email = String(data["email"] ?? "");
+  const rawRole = data["role"];
+  const role: UserRole =
+    rawRole === "admin" ? "admin" : rawRole === "mentor" ? "mentor" : "user";
   return {
     id: uid,
     workosUserId: uid,
@@ -92,7 +95,7 @@ export function mapFirestoreUserDoc(uid: string, data: Record<string, unknown>):
     normalizedEmail: String(data["normalizedEmail"] ?? normalizeEmail(email)),
     fullName: typeof data["displayName"] === "string" ? data["displayName"] : null,
     avatarUrl: typeof data["photoURL"] === "string" ? data["photoURL"] : null,
-    role: data["role"] === "admin" ? "admin" : ("user" as UserRole),
+    role,
     onboardingCompleted: data["onboardingCompleted"] === true,
     accountStatus: data["accountStatus"] === "disabled" ? "disabled" : "active",
     createdAt: toIsoString(data["createdAt"]),

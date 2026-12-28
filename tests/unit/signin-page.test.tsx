@@ -40,6 +40,7 @@ describe("Sign In page redesign & auth preservation", () => {
       isAuthenticated: false,
       isLoading: false,
       isAdmin: false,
+      isMentor: false,
       onboardingCompleted: false,
       authError: null,
       firebaseReady: true,

@@ -29,6 +29,7 @@ import type {
 export interface SubmissionTaskRecord {
   id: string;
   title: string;
+  taskHashtag?: string | null;
   taskUrl: string | null;
   description: string | null;
 }
@@ -48,6 +49,10 @@ export interface DailySubmissionDoc {
   uid: string;
   challengeId: string;
   enrollmentId: string;
+  assignedMentorId?: string | null;
+  taskHashtag?: string | null;
+  taskCatalogVersion?: string | null;
+  reviewedByRole?: string | null;
   dayId: string;
   dayNumber: number;
   activityDate: string;
@@ -103,6 +108,12 @@ export function mapSubmissionDoc(
     uid: String(d["uid"] ?? ""),
     challengeId: String(d["challengeId"] ?? PRIMARY_CHALLENGE_ID),
     enrollmentId: String(d["enrollmentId"] ?? ""),
+    assignedMentorId:
+      typeof d["assignedMentorId"] === "string" ? d["assignedMentorId"] : null,
+    taskHashtag: typeof d["taskHashtag"] === "string" ? d["taskHashtag"] : null,
+    taskCatalogVersion:
+      typeof d["taskCatalogVersion"] === "string" ? d["taskCatalogVersion"] : null,
+    reviewedByRole: typeof d["reviewedByRole"] === "string" ? d["reviewedByRole"] : null,
     dayId: String(d["dayId"] ?? ""),
     dayNumber: Number(d["dayNumber"] ?? 0),
     activityDate: String(d["activityDate"] ?? ""),
@@ -115,6 +126,7 @@ export function mapSubmissionDoc(
       return {
         id: typeof obj["id"] === "string" ? obj["id"] : `task_${idx + 1}`,
         title: String(obj["title"] ?? ""),
+        taskHashtag: typeof obj["taskHashtag"] === "string" ? obj["taskHashtag"] : null,
         taskUrl: typeof obj["url"] === "string" ? obj["url"] : null,
         description: typeof obj["description"] === "string" ? obj["description"] : null,
       };

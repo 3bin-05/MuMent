@@ -1,4 +1,4 @@
-export type UserRole = "user" | "admin";
+export type UserRole = "user" | "mentor" | "admin";
 
 export type AccountStatus = "active" | "disabled";
 
@@ -41,6 +41,7 @@ export interface AppUser {
   fullName: string | null;
   avatarUrl: string | null;
   role: UserRole;
+  assignedMentorId?: string | null;
   onboardingCompleted: boolean;
   accountStatus: AccountStatus;
   createdAt: string;
@@ -62,6 +63,37 @@ export interface StudentProfile {
   rulesAcknowledged: boolean;
   acknowledgedAt: string | null;
   policyVersion: string;
+  assignedMentorId?: string | null;
+}
+
+export interface MentorDoc {
+  uid: string;
+  email: string;
+  fullName: string | null;
+  avatarUrl: string | null;
+  isActive: boolean;
+  availableForAssignment: boolean;
+  assignedStudentCount: number;
+  pendingGoalCount: number;
+  pendingSubmissionCount: number;
+  totalApprovedReviews: number;
+  totalRejectedReviews: number;
+  lastAssignedAt: string | null;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+}
+
+export interface MentorSummaryStats {
+  totalMentors: number;
+  activeMentors: number;
+  inactiveMentors: number;
+  assignedStudents: number;
+  unassignedStudents: number;
+  pendingGoalReviews: number;
+  pendingSubmissionReviews: number;
+  totalApprovedReviews: number;
+  totalRejectedReviews: number;
 }
 
 export interface ChallengeConfig {

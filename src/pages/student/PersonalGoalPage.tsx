@@ -241,7 +241,7 @@ export function PersonalGoalPage() {
             {goal.revisions.map((rev) => (
               <div
                 key={rev.version}
-                className="flex items-center justify-between rounded-lg border border-[#E7E0F0] px-3 py-2"
+                className="flex flex-col gap-1 rounded-lg border border-[#E7E0F0] px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
               >
                 <span>
                   <strong className="text-[#181322]">v{rev.version}</strong> · {rev.title} (

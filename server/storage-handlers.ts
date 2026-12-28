@@ -416,7 +416,24 @@ export async function handleStorageDownloadUrl(
   const category = String(data["category"] ?? "daily-task");
   const isResource = category === "resource";
 
-  if (!isResource && ownerUid !== caller.uid && caller.role !== "admin") {
+  let authorized = isResource || ownerUid === caller.uid || caller.role === "admin";
+
+  // Active assigned mentors may download/preview private evidence for their assigned students ONLY
+  if (!authorized && caller.role === "mentor") {
+    const [mentorSnap, ownerUserSnap] = await Promise.all([
+      db.collection("mentors").doc(caller.uid).get(),
+      ownerUid ? db.collection("users").doc(ownerUid).get() : Promise.resolve(null),
+    ]);
+    const mentorIsActive = mentorSnap.exists && (mentorSnap.data() ?? {})["isActive"] === true;
+    const ownerAssignedMentor = ownerUserSnap?.exists
+      ? String((ownerUserSnap.data() ?? {})["assignedMentorId"] ?? "")
+      : "";
+    if (mentorIsActive && ownerAssignedMentor === caller.uid) {
+      authorized = true;
+    }
+  }
+
+  if (!authorized) {
     throw new ForbiddenError("FORBIDDEN", "You are not authorized to access this attachment.");
   }
 

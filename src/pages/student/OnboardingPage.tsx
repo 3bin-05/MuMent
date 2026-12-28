@@ -23,6 +23,7 @@ import { useAppAuth } from "@/providers/AuthProvider";
 import { uploadMediaToCloudinary } from "@/services/cloudinary.service";
 import { optimizeImageForUpload } from "@/services/imageOptimization";
 import { completeStudentOnboarding } from "@/services/user.service";
+import { autoAssignMentorAfterOnboarding } from "@/services/mentor.service";
 import {
   DEFAULT_ELIGIBLE_DEPARTMENTS,
   DEFAULT_ELIGIBLE_DIVISIONS,
@@ -518,6 +519,8 @@ function RegistrationSteps() {
           },
         });
         clearRegistrationDraft();
+        // Best-effort concurrency-safe least-loaded mentor assignment (falls back to admin queue if no mentors active)
+        void autoAssignMentorAfterOnboarding(getAccessToken).catch(() => {});
         await refreshSession();
         toast.success("Registration completed! Now set your 30-day personal goal.");
         navigate("/student/goal", { replace: true });
@@ -1132,7 +1135,7 @@ function RegistrationSteps() {
         </AnimatePresence>
 
         {/* Step Action Footer */}
-        <div className="mt-4 flex items-center justify-between border-t border-[#E7E0F0] pt-4 xl:mt-6 xl:pt-5">
+        <div className="mt-4 flex items-center justify-between gap-3 border-t border-[#E7E0F0] pt-4 xl:mt-6 xl:pt-5">
           <button
             type="button"
             onClick={() => {
@@ -1141,7 +1144,7 @@ function RegistrationSteps() {
               setStep((s) => Math.max(1, s - 1));
             }}
             disabled={step === 1 || submitting || pendingSubmitAfterAuth || checkingStep}
-            className="inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border border-[#E7E0F0] bg-white px-5 text-[14px] font-medium text-[#181322] transition-all duration-150 hover:border-[#D3C6E6] hover:bg-[#FAF7FE] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9] disabled:cursor-not-allowed disabled:border-[#EFEBF5] disabled:bg-[#F7F6FA] disabled:text-[#A49EB0] xl:h-11"
+            className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border border-[#E7E0F0] bg-white px-4 text-[14px] font-medium text-[#181322] transition-all duration-150 hover:border-[#D3C6E6] hover:bg-[#FAF7FE] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9] disabled:cursor-not-allowed disabled:border-[#EFEBF5] disabled:bg-[#F7F6FA] disabled:text-[#A49EB0] sm:px-5 xl:h-11"
           >
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             <span>Back</span>
@@ -1152,7 +1155,7 @@ function RegistrationSteps() {
               type="button"
               disabled={checkingStep || uploadingAvatar}
               onClick={() => void handleNextStep()}
-              className="group inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-[#0B0B0D] px-6 text-[14px] font-semibold text-white transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#1F1A2C] hover:shadow-[0_10px_22px_-10px_rgba(11,11,13,0.45)] active:translate-y-0 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9] focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60 xl:h-11"
+              className="group inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-[#0B0B0D] px-5 text-[14px] font-semibold text-white transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#1F1A2C] hover:shadow-[0_10px_22px_-10px_rgba(11,11,13,0.45)] active:translate-y-0 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9] focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60 sm:px-6 xl:h-11"
             >
               <span>{checkingStep ? "Checking..." : "Continue"}</span>
               <span
@@ -1166,7 +1169,7 @@ function RegistrationSteps() {
             <button
               type="submit"
               disabled={!canCompleteRegistration}
-              className="group inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-[#0B0B0D] px-6 text-[14px] font-semibold text-white transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#1F1A2C] hover:shadow-[0_10px_22px_-10px_rgba(11,11,13,0.45)] active:translate-y-0 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:translate-y-0 disabled:bg-[#C1BEC8] disabled:text-white disabled:shadow-none xl:h-11"
+              className="group inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-[#0B0B0D] px-4 text-[13.5px] font-semibold text-white transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#1F1A2C] hover:shadow-[0_10px_22px_-10px_rgba(11,11,13,0.45)] active:translate-y-0 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:translate-y-0 disabled:bg-[#C1BEC8] disabled:text-white disabled:shadow-none sm:px-6 sm:text-[14px] xl:h-11"
             >
               <span>
                 {pendingSubmitAfterAuth

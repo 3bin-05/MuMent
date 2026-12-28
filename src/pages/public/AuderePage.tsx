@@ -56,13 +56,16 @@ export function AuderePage() {
   const auth = useOptionalAppAuth();
   const isAuthenticated = auth?.isAuthenticated ?? false;
   const isAdmin = auth?.isAdmin ?? false;
+  const isMentor = auth?.isMentor ?? false;
   const onboardingCompleted = auth?.onboardingCompleted ?? false;
 
   const portalPath = isAdmin
     ? "/admin/dashboard"
-    : onboardingCompleted
-      ? "/student/dashboard"
-      : "/onboarding";
+    : isMentor
+      ? "/mentor"
+      : onboardingCompleted
+        ? "/student/dashboard"
+        : "/onboarding";
 
   return (
     <MotionConfig reducedMotion="user">

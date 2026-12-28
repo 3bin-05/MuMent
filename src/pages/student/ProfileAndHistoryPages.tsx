@@ -28,6 +28,7 @@ import {
   type UnifiedAttachmentItem,
 } from "@/components/shared/AttachmentPreview";
 import { StatePanel } from "@/components/shared/StatePanel";
+import { loadOfficialTaskCatalog, TaskHashtagInput } from "@/components/shared/TaskHashtagInput";
 import {
   DayStatusBadge,
   EligibilityBadge,
@@ -43,10 +44,8 @@ import { getFirestoreDb } from "@/lib/firebase/firestore";
 import { QUERY_STALE_TIMES, queryKeys } from "@/lib/queryKeys";
 import { useStudentDashboard } from "@/hooks/useStudentDashboard";
 import { useAppAuth } from "@/providers/AuthProvider";
-import {
-  editDailySubmissionInWindow,
-  fetchSubmissionDetail,
-} from "@/services/submission.service";
+import { updateSubmissionViaServer } from "@/services/mentor.service";
+import { fetchSubmissionDetail, mapSubmissionDoc } from "@/services/submission.service";
 import { DEFAULT_TIMEZONE } from "@shared/constants/programme";
 import { formatIstDateTime, isWindowOpen } from "@shared/challenge-time";
 import type { DayEvaluation } from "@shared/eligibility";
@@ -427,6 +426,7 @@ export function SubmissionDetailPage() {
   const [learningSummary, setLearningSummary] = useState("");
   const [linkedinPostUrl, setLinkedinPostUrl] = useState("");
   const [hashtagsText, setHashtagsText] = useState("");
+  const [taskHashtag, setTaskHashtag] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -435,6 +435,7 @@ export function SubmissionDetailPage() {
       setLearningSummary(sub.detail.learningSummary ?? "");
       setLinkedinPostUrl(sub.detail.linkedinPostUrl);
       setHashtagsText(sub.detail.declaredHashtags.join(" "));
+      setTaskHashtag(sub.detail.muLearnTasks[0]?.taskHashtag ?? sub.detail.taskHashtag ?? "");
     }
   }, [sub?.detail]);
 
@@ -458,29 +459,31 @@ export function SubmissionDetailPage() {
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const db = getFirestoreDb();
-    if (!db || !user || !dash.data) return;
+    if (!user || !dash.data) return;
     setSaving(true);
     try {
-      const updated = await editDailySubmissionInWindow({
-        db,
-        uid: user.id,
+      const catalog = await loadOfficialTaskCatalog();
+      const canonical = catalog.getCanonicalHashtag(taskHashtag);
+      if (!canonical) {
+        throw new Error(
+          "Invalid µLearn task hashtag. Select a valid task hashtag from the official µLearn task list."
+        );
+      }
+      const res = await updateSubmissionViaServer(getAccessToken, {
         submissionId: detail.id,
-        challenge: dash.data.challenge,
-        schedule: dash.data.schedule,
-        input: {
-          activityDescription: activityDescription.trim(),
-          learningSummary: learningSummary.trim(),
-          linkedinPostUrl: linkedinPostUrl.trim(),
-          declaredHashtags: parseHashtagInput(hashtagsText),
-          tasks: detail.muLearnTasks.map((t) => ({
-            title: t.title,
-            taskUrl: t.taskUrl ?? "",
-            description: t.description ?? "",
-          })),
-          additionalEvidenceUrl: detail.additionalEvidenceUrl ?? "",
-        },
+        activityDescription: activityDescription.trim(),
+        learningSummary: learningSummary.trim(),
+        linkedinPostUrl: linkedinPostUrl.trim(),
+        declaredHashtags: parseHashtagInput(hashtagsText),
+        tasks: detail.muLearnTasks.map((t, idx) => ({
+          title: t.title,
+          taskHashtag: idx === 0 ? canonical : t.taskHashtag || canonical,
+          taskUrl: t.taskUrl ?? "",
+          description: t.description ?? "",
+        })),
+        additionalEvidenceUrl: detail.additionalEvidenceUrl ?? "",
       });
+      const updated = mapSubmissionDoc(String(res.submission["id"] ?? detail.id), res.submission);
       toast.success("Submission updated within open window.");
       setEditing(false);
       queryClient.setQueryData(
@@ -572,12 +575,20 @@ export function SubmissionDetailPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="edit-tags">Declared hashtags</Label>
+                <Label htmlFor="edit-tags">Declared programme hashtags</Label>
                 <Input
                   id="edit-tags"
                   value={hashtagsText}
                   onChange={(e) => setHashtagsText(e.target.value)}
                   required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-task-hashtag">Official µLearn task hashtag</Label>
+                <TaskHashtagInput
+                  id="edit-task-hashtag"
+                  value={taskHashtag}
+                  onChange={setTaskHashtag}
                 />
               </div>
               <div className="flex gap-2">
@@ -775,14 +786,14 @@ export function ProfilePage() {
             <p className="text-[13.5px] text-[#4A4358]">
               {studentProfile?.department} · Division {studentProfile?.division}
             </p>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-[12.5px] text-[#4A4358]">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-0.5 text-[12.5px] text-[#4A4358]">
               <span>
                 <strong className="font-semibold text-[#181322]">µ-ID:</strong>{" "}
                 {studentProfile?.muId}
               </span>
               {maskedContact && (
                 <>
-                  <span aria-hidden="true" className="text-[#D3C6E6]">
+                  <span aria-hidden="true" className="hidden text-[#D3C6E6] sm:inline">
                     |
                   </span>
                   <span>
@@ -793,7 +804,7 @@ export function ProfilePage() {
               )}
               {studentProfile?.linkedinUrl && (
                 <>
-                  <span aria-hidden="true" className="text-[#D3C6E6]">
+                  <span aria-hidden="true" className="hidden text-[#D3C6E6] sm:inline">
                     |
                   </span>
                   <a
