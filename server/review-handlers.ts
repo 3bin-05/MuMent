@@ -640,9 +640,17 @@ export async function handleMentorSummary(
   );
 }
 
+function isMissingIndexError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const code = "code" in err ? (err as { code?: unknown }).code : undefined;
+  const msg = "message" in err ? String((err as { message?: unknown }).message) : "";
+  return code === 9 || code === "failed-precondition" || /requires an index/i.test(msg);
+}
+
 /**
  * GET /api/mentor/queue?type=submissions|goals&status=pending_review|approved|verified|rejected&sort=oldest|newest&search=...&day=...&limit=20&cursor=...
  * Strictly scoped to `assignedMentorId == caller.uid` — never scans all submissions.
+ * Falls back cleanly to in-memory sort over the scoped query if composite index is still building.
  */
 export async function handleMentorQueue(
   request: Request,
@@ -672,19 +680,35 @@ export async function handleMentorQueue(
           ? "rejected"
           : "pending_review";
 
-    let q = db
-      .collection("personalGoals")
-      .where("assignedMentorId", "==", caller.uid)
-      .where("verificationStatus", "==", status)
-      .orderBy("updatedAt", sortDir);
+    let rawDocs;
+    let usedIndexFallback = false;
+    try {
+      let q = db
+        .collection("personalGoals")
+        .where("assignedMentorId", "==", caller.uid)
+        .where("verificationStatus", "==", status)
+        .orderBy("updatedAt", sortDir);
 
-    if (cursorId) {
-      const cSnap = await db.collection("personalGoals").doc(cursorId).get();
-      if (cSnap.exists) q = q.startAfter(cSnap);
+      if (cursorId) {
+        const cSnap = await db.collection("personalGoals").doc(cursorId).get();
+        if (cSnap.exists) q = q.startAfter(cSnap);
+      }
+
+      const snap = await q.limit(search ? 100 : pageSize + 1).get();
+      rawDocs = snap.docs;
+    } catch (err) {
+      if (!isMissingIndexError(err)) throw err;
+      usedIndexFallback = true;
+      const snap = await db
+        .collection("personalGoals")
+        .where("assignedMentorId", "==", caller.uid)
+        .where("verificationStatus", "==", status)
+        .limit(100)
+        .get();
+      rawDocs = snap.docs;
     }
 
-    const snap = await q.limit(search ? 100 : pageSize + 1).get();
-    let docs = snap.docs.map((d) => {
+    let docs = rawDocs.map((d) => {
       const data = (d.data() ?? {}) as Record<string, unknown>;
       return {
         id: d.id,
@@ -710,6 +734,14 @@ export async function handleMentorQueue(
       };
     });
 
+    if (usedIndexFallback) {
+      docs.sort((a, b) =>
+        sortDir === "desc"
+          ? Date.parse(b.timestamp) - Date.parse(a.timestamp)
+          : Date.parse(a.timestamp) - Date.parse(b.timestamp)
+      );
+    }
+
     if (search) {
       docs = docs.filter(
         (item) =>
@@ -734,24 +766,40 @@ export async function handleMentorQueue(
         ? "rejected"
         : "pending_review";
 
-  let q = db
-    .collection("submissions")
-    .where("assignedMentorId", "==", caller.uid)
-    .where("status", "==", status);
+  let rawDocs;
+  let usedIndexFallback = false;
+  try {
+    let q = db
+      .collection("submissions")
+      .where("assignedMentorId", "==", caller.uid)
+      .where("status", "==", status);
 
-  if (dayFilter && Number.isFinite(dayFilter) && dayFilter > 0) {
-    q = q.where("dayNumber", "==", dayFilter);
+    if (dayFilter && Number.isFinite(dayFilter) && dayFilter > 0) {
+      q = q.where("dayNumber", "==", dayFilter);
+    }
+
+    q = q.orderBy("submittedAt", sortDir);
+
+    if (cursorId) {
+      const cSnap = await db.collection("submissions").doc(cursorId).get();
+      if (cSnap.exists) q = q.startAfter(cSnap);
+    }
+
+    const snap = await q.limit(search ? 100 : pageSize + 1).get();
+    rawDocs = snap.docs;
+  } catch (err) {
+    if (!isMissingIndexError(err)) throw err;
+    usedIndexFallback = true;
+    const snap = await db
+      .collection("submissions")
+      .where("assignedMentorId", "==", caller.uid)
+      .where("status", "==", status)
+      .limit(100)
+      .get();
+    rawDocs = snap.docs;
   }
 
-  q = q.orderBy("submittedAt", sortDir);
-
-  if (cursorId) {
-    const cSnap = await db.collection("submissions").doc(cursorId).get();
-    if (cSnap.exists) q = q.startAfter(cSnap);
-  }
-
-  const snap = await q.limit(search ? 100 : pageSize + 1).get();
-  let docs = snap.docs.map((d) => {
+  let docs = rawDocs.map((d) => {
     const data = (d.data() ?? {}) as Record<string, unknown>;
     const rawTasks = Array.isArray(data["muLearnTasks"]) ? data["muLearnTasks"] : [];
     const rawAttachments = Array.isArray(data["attachments"]) ? data["attachments"] : [];
@@ -796,6 +844,17 @@ export async function handleMentorQueue(
       reviewedAt: toIsoOrNull(data["reviewedAt"]),
     };
   });
+
+  if (usedIndexFallback) {
+    if (dayFilter && Number.isFinite(dayFilter) && dayFilter > 0) {
+      docs = docs.filter((item) => item.dayNumber === dayFilter);
+    }
+    docs.sort((a, b) =>
+      sortDir === "desc"
+        ? Date.parse(b.timestamp) - Date.parse(a.timestamp)
+        : Date.parse(a.timestamp) - Date.parse(b.timestamp)
+    );
+  }
 
   if (search) {
     docs = docs.filter(

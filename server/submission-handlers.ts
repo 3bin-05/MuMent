@@ -10,6 +10,7 @@ import {
 import { dailySubmissionSchema, hasAllRequiredHashtags } from "../shared/validation/schemas";
 import { requireVerifiedAdminCaller } from "./auth";
 import { getFirebaseAdminDb } from "./firebase-admin";
+import { allocateStudentToLeastLoadedMentor } from "./mentor-allocation";
 import { validateOfficialTaskHashtag } from "./task-catalog";
 
 const DEFAULT_CHALLENGE_ID = "audere-26";
@@ -168,10 +169,25 @@ export async function handleCreateSubmission(
 
   const userData = (userSnap.data() ?? {}) as Record<string, unknown>;
   const profileData = (profileSnap.data() ?? {}) as Record<string, unknown>;
-  const assignedMentorId =
+  let assignedMentorId =
     typeof userData["assignedMentorId"] === "string" && userData["assignedMentorId"].trim()
       ? userData["assignedMentorId"].trim()
       : null;
+
+  // If an existing pre-mentor student submits while unassigned and active mentors exist,
+  // auto-allocate them safely to the least-loaded active mentor before recording the submission.
+  if (!assignedMentorId) {
+    try {
+      const alloc = await allocateStudentToLeastLoadedMentor({
+        db,
+        studentUid: caller.uid,
+        challengeId,
+      });
+      assignedMentorId = alloc.assignedMentorId;
+    } catch {
+      // Keep null fallback cleanly if allocation cannot run
+    }
+  }
 
   const submissionId = buildSubmissionId(enrollmentId, dayNumber);
   const subRef = db.collection("submissions").doc(submissionId);

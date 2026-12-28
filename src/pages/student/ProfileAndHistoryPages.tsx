@@ -344,26 +344,41 @@ export function SubmissionsHistoryPage() {
       ) : (
         <div className="space-y-3">
           {list.map((s) => (
-            <Card key={s.id} className="transition-colors hover:border-[#D3C6E6]">
-              <CardContent className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="purple">Day {s.dayNumber}</Badge>
-                    <VerificationStatusBadge status={s.status} />
-                    <span className="text-xs text-[#898394]">
-                      {formatIstDateTime(s.submittedAt)}
-                    </span>
-                  </div>
-                  <p className="line-clamp-2 text-sm text-[#181322]">{s.activityDescription}</p>
-                  <p className="text-xs text-[#625B70]">
-                    µLearn Tasks: {s.muLearnTasks.map((t) => t.title).join(", ")}
-                  </p>
+            <div
+              key={s.id}
+              className="flex flex-col justify-between gap-4 rounded-[14px] border border-[#E7E0F0] bg-white p-5 transition-colors hover:border-[#D3C6E6] sm:flex-row sm:items-center sm:p-6"
+            >
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="purple">Day {s.dayNumber}</Badge>
+                  <VerificationStatusBadge status={s.status} />
+                  <span className="text-xs text-[#898394] tabular-nums">
+                    {formatIstDateTime(s.submittedAt)}
+                  </span>
                 </div>
-                <Button asChild variant="outline" size="sm" className="shrink-0">
-                  <Link to={`/student/submissions/${s.id}`}>Inspect</Link>
-                </Button>
-              </CardContent>
-            </Card>
+                <p className="line-clamp-2 text-[14px] leading-[21px] text-[#181322] [overflow-wrap:anywhere]">
+                  {s.activityDescription}
+                </p>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[#625B70]">
+                  <span className="truncate max-w-full [overflow-wrap:anywhere]">
+                    µLearn Tasks: {s.muLearnTasks.map((t) => t.title).join(", ")}
+                  </span>
+                  {s.muLearnTasks.map((t) =>
+                    t.taskHashtag ? (
+                      <span
+                        key={t.id}
+                        className="inline-block rounded bg-[#F3EEFC] px-2 py-0.5 font-mono text-[11px] font-medium text-[#6D28D9]"
+                      >
+                        {t.taskHashtag}
+                      </span>
+                    ) : null
+                  )}
+                </div>
+              </div>
+              <Button asChild variant="outline" size="sm" className="w-full shrink-0 sm:w-auto">
+                <Link to={`/student/submissions/${s.id}`}>Inspect</Link>
+              </Button>
+            </div>
           ))}
         </div>
       )}
