@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createTaskCatalogLookup, type TaskCatalogData, type TaskCatalogLookup } from "../shared/task-catalog";
 import { ApiError } from "../worker/lib/errors";
 
@@ -14,8 +15,15 @@ export function getServerTaskCatalog(catalogPathOverride?: string): TaskCatalogL
     return cachedLookup;
   }
 
-  const catalogPath =
-    catalogPathOverride ?? path.resolve(process.cwd(), "shared/data/mulearn-task-catalog.json");
+  const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+  const candidatePaths = catalogPathOverride
+    ? [catalogPathOverride]
+    : [
+        path.resolve(process.cwd(), "shared/data/mulearn-task-catalog.json"),
+        path.resolve(moduleDir, "../shared/data/mulearn-task-catalog.json"),
+      ];
+
+  const catalogPath = candidatePaths.find((p) => existsSync(p)) ?? candidatePaths[0]!;
 
   let parsed: TaskCatalogData;
   try {

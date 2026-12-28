@@ -3,6 +3,11 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "functions": {
+    "api/handler.ts": {
+      "includeFiles": "shared/data/**"
+    }
+  },
   "rewrites": [
     {
       "source": "/api/(.*)",
