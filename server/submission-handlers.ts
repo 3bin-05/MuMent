@@ -227,9 +227,15 @@ export async function handleCreateSubmission(
       );
     }
 
-    if (data.evidenceFileId) {
-      const evRef = db.collection("evidence").doc(data.evidenceFileId);
-      const evSnap = await tx.get(evRef);
+    // Perform ALL reads before any writes (Firestore transaction requirement)
+    const evRef = data.evidenceFileId ? db.collection("evidence").doc(data.evidenceFileId) : null;
+    const mentorRef = assignedMentorId ? db.collection("mentors").doc(assignedMentorId) : null;
+    const [evSnap, mentorSnap] = await Promise.all([
+      evRef ? tx.get(evRef) : Promise.resolve(null),
+      mentorRef ? tx.get(mentorRef) : Promise.resolve(null),
+    ]);
+
+    if (evRef && evSnap) {
       if (!evSnap.exists) {
         throw new BadRequestError("Referenced supporting evidence was not found.");
       }
@@ -301,15 +307,11 @@ export async function handleCreateSubmission(
         typeof profileData["division"] === "string" ? profileData["division"] : null,
     });
 
-    if (assignedMentorId) {
-      const mentorRef = db.collection("mentors").doc(assignedMentorId);
-      const mentorSnap = await tx.get(mentorRef);
-      if (mentorSnap.exists) {
-        tx.update(mentorRef, {
-          pendingSubmissionCount: FieldValue.increment(1),
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-      }
+    if (mentorRef && mentorSnap?.exists) {
+      tx.update(mentorRef, {
+        pendingSubmissionCount: FieldValue.increment(1),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
     }
 
     tx.set(notifRef, {
@@ -428,6 +430,17 @@ export async function handleUpdateSubmission(
     const nextVersion = Number(cur["version"] ?? 1) + 1;
     const prevRevs = Array.isArray(cur["revisions"]) ? cur["revisions"] : [];
 
+    // Read mentor doc BEFORE any tx.update (Firestore transaction requirement)
+    const assignedMentorId =
+      typeof cur["assignedMentorId"] === "string" && cur["assignedMentorId"].trim()
+        ? cur["assignedMentorId"].trim()
+        : null;
+    const mentorRef =
+      prevStatus === "rejected" && assignedMentorId
+        ? db.collection("mentors").doc(assignedMentorId)
+        : null;
+    const mentorSnap = mentorRef ? await tx.get(mentorRef) : null;
+
     const nextRev = {
       version: nextVersion,
       activityDescription: data.activityDescription,
@@ -460,17 +473,11 @@ export async function handleUpdateSubmission(
     });
 
     // If student corrected a rejected submission back into pending_review, bump mentor pending count
-    const assignedMentorId =
-      typeof cur["assignedMentorId"] === "string" ? cur["assignedMentorId"] : null;
-    if (prevStatus === "rejected" && assignedMentorId) {
-      const mentorRef = db.collection("mentors").doc(assignedMentorId);
-      const mentorSnap = await tx.get(mentorRef);
-      if (mentorSnap.exists) {
-        tx.update(mentorRef, {
-          pendingSubmissionCount: FieldValue.increment(1),
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-      }
+    if (mentorRef && mentorSnap?.exists) {
+      tx.update(mentorRef, {
+        pendingSubmissionCount: FieldValue.increment(1),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
     }
   });
 

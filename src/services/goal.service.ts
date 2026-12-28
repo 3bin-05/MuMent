@@ -159,6 +159,7 @@ export async function createPersonalGoal(params: {
       verificationStatus: "pending_review",
       reviewerUid: null,
       reviewerRemarks: null,
+      assignedMentorId: null,
       approvedAt: null,
       version: 1,
       revisions: [rev],

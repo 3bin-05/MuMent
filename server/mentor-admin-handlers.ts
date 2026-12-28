@@ -76,31 +76,27 @@ export async function handleAdminListMentors(
   requireAdmin(caller);
 
   const db = getFirebaseAdminDb(env);
-  const [mentorsSnap, unassignedStudentsCount, unassignedPendingGoalsCount, unassignedPendingSubsCount] =
-    await Promise.all([
-      db.collection("mentors").orderBy("createdAt", "asc").get(),
-      db
-        .collection("users")
-        .where("role", "==", "user")
-        .where("assignedMentorId", "==", null)
-        .count()
-        .get()
-        .catch(() => ({ data: () => ({ count: 0 }) })),
-      db
-        .collection("personalGoals")
-        .where("assignedMentorId", "==", null)
-        .where("verificationStatus", "==", "pending_review")
-        .count()
-        .get()
-        .catch(() => ({ data: () => ({ count: 0 }) })),
-      db
-        .collection("submissions")
-        .where("assignedMentorId", "==", null)
-        .where("status", "==", "pending_review")
-        .count()
-        .get()
-        .catch(() => ({ data: () => ({ count: 0 }) })),
-    ]);
+  const [mentorsSnap, totalStudentsSnap, pendingGoalsSnap, pendingSubsSnap] = await Promise.all([
+    db.collection("mentors").orderBy("createdAt", "asc").get(),
+    db
+      .collection("users")
+      .where("role", "==", "user")
+      .count()
+      .get()
+      .catch(() => ({ data: () => ({ count: 0 }) })),
+    db
+      .collection("personalGoals")
+      .where("verificationStatus", "==", "pending_review")
+      .limit(2000)
+      .get()
+      .catch(() => null),
+    db
+      .collection("submissions")
+      .where("status", "==", "pending_review")
+      .limit(2000)
+      .get()
+      .catch(() => null),
+  ]);
 
   const mentors: MentorDoc[] = mentorsSnap.docs.map((d) => {
     const data = (d.data() ?? {}) as Record<string, unknown>;
@@ -123,18 +119,31 @@ export async function handleAdminListMentors(
     };
   });
 
+  const assignedStudents = mentors.reduce((sum, m) => sum + m.assignedStudentCount, 0);
+  const unassignedPendingGoalsCount = pendingGoalsSnap
+    ? pendingGoalsSnap.docs.filter((d) => {
+        const val = (d.data() ?? {})["assignedMentorId"];
+        return typeof val !== "string" || !val.trim();
+      }).length
+    : 0;
+  const unassignedPendingSubsCount = pendingSubsSnap
+    ? pendingSubsSnap.docs.filter((d) => {
+        const val = (d.data() ?? {})["assignedMentorId"];
+        return typeof val !== "string" || !val.trim();
+      }).length
+    : 0;
+
   const summary: MentorSummaryStats = {
     totalMentors: mentors.length,
     activeMentors: mentors.filter((m) => m.isActive).length,
     inactiveMentors: mentors.filter((m) => !m.isActive).length,
-    assignedStudents: mentors.reduce((sum, m) => sum + m.assignedStudentCount, 0),
-    unassignedStudents: unassignedStudentsCount.data().count,
+    assignedStudents,
+    // Firestore `where(field, "==", null)` omits docs where field is absent; derive cleanly from totals
+    unassignedStudents: Math.max(0, totalStudentsSnap.data().count - assignedStudents),
     pendingGoalReviews:
-      mentors.reduce((sum, m) => sum + m.pendingGoalCount, 0) +
-      unassignedPendingGoalsCount.data().count,
+      mentors.reduce((sum, m) => sum + m.pendingGoalCount, 0) + unassignedPendingGoalsCount,
     pendingSubmissionReviews:
-      mentors.reduce((sum, m) => sum + m.pendingSubmissionCount, 0) +
-      unassignedPendingSubsCount.data().count,
+      mentors.reduce((sum, m) => sum + m.pendingSubmissionCount, 0) + unassignedPendingSubsCount,
     totalApprovedReviews: mentors.reduce((sum, m) => sum + m.totalApprovedReviews, 0),
     totalRejectedReviews: mentors.reduce((sum, m) => sum + m.totalRejectedReviews, 0),
   };
