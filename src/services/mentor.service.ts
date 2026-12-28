@@ -299,6 +299,23 @@ export async function autoAssignMentorAfterOnboarding(
   });
 }
 
+export async function syncGoalMentorAssignment(
+  getIdToken: () => Promise<string | null>,
+  challengeId?: string
+): Promise<{
+  ok: true;
+  enrollmentId: string;
+  assignedMentorId: string | null;
+  updatedPendingCount?: boolean;
+  fallbackToAdmin?: boolean;
+}> {
+  return apiFetch("/api/goals/sync-mentor", {
+    method: "POST",
+    headers: await authHeaders(getIdToken),
+    body: JSON.stringify(challengeId ? { challengeId } : {}),
+  });
+}
+
 export async function createSubmissionViaServer(
   getIdToken: () => Promise<string | null>,
   payload: Record<string, unknown>

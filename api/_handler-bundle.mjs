@@ -1469,224 +1469,8 @@ async function handleStorageDeleteFile(request, requestId, fileIdOverride, env =
   return jsonResponse({ ok: true, fileId, status: "deleted" }, 200, requestId);
 }
 
-// server/submission-handlers.ts
-import { FieldValue as FieldValue3, Timestamp as Timestamp3 } from "firebase-admin/firestore";
-import { z as z4 } from "zod";
-
-// shared/validation/schemas.ts
-import { z as z3 } from "zod";
-var LINKEDIN_PLACEHOLDER_SLUGS = /* @__PURE__ */ new Set([
-  "your-name",
-  "your-profile",
-  "username",
-  "user-name",
-  "profile",
-  "example",
-  "test",
-  "test-user",
-  "johndoe",
-  "john-doe"
-]);
-function isValidLinkedInUrl(raw) {
-  try {
-    const parsed = new URL(raw.trim());
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-      return false;
-    }
-    const host = parsed.hostname.toLowerCase();
-    return APPROVED_LINKEDIN_HOSTS.includes(host);
-  } catch {
-    return false;
-  }
-}
-function isValidLinkedInProfileUrl(raw) {
-  if (!isValidLinkedInUrl(raw)) return false;
-  try {
-    const parsed = new URL(raw.trim());
-    const match = /^\/in\/([a-zA-Z0-9%._-]{3,100})\/?$/.exec(parsed.pathname);
-    if (!match?.[1]) return false;
-    const slug = decodeURIComponent(match[1]).toLowerCase();
-    if (LINKEDIN_PLACEHOLDER_SLUGS.has(slug)) return false;
-    return /[a-z0-9]/i.test(slug);
-  } catch {
-    return false;
-  }
-}
-function isValidLinkedInPostUrl(raw) {
-  if (!isValidLinkedInUrl(raw)) return false;
-  try {
-    const parsed = new URL(raw.trim());
-    return /^\/(posts|feed\/update|pulse)\/[a-zA-Z0-9%._:/-]{4,}$/i.test(parsed.pathname);
-  } catch {
-    return false;
-  }
-}
-function isValidHttpUrl(raw) {
-  try {
-    const parsed = new URL(raw.trim());
-    return parsed.protocol === "https:" || parsed.protocol === "http:";
-  } catch {
-    return false;
-  }
-}
-function normalizeHashtag(tag) {
-  const trimmed = tag.trim();
-  if (!trimmed) return "";
-  const withHash = trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
-  return withHash.toLowerCase();
-}
-function hasAllRequiredHashtags(declared, required) {
-  const normalizedDeclared = new Set(declared.map(normalizeHashtag).filter(Boolean));
-  return required.every((req) => normalizedDeclared.has(normalizeHashtag(req)));
-}
-var safeOptionalHttpUrlSchema = z3.string().trim().max(500).optional().or(z3.literal("")).refine((val) => !val || isValidHttpUrl(val), {
-  message: "Must be a valid http:// or https:// URL"
-});
-var linkedinProfileUrlSchema = z3.string().trim().min(1, "LinkedIn profile URL is required").max(500).refine(isValidLinkedInProfileUrl, {
-  message: "Provide a genuine LinkedIn profile URL (https://www.linkedin.com/in/your-handle)"
-});
-var linkedinPostUrlSchema = z3.string().trim().min(1, "LinkedIn post URL is required").max(500).refine(isValidLinkedInPostUrl, {
-  message: "Provide a genuine LinkedIn post URL (e.g. linkedin.com/posts/... or linkedin.com/feed/update/...)"
-});
-var muIdSchema = z3.string().trim().min(10, "\xB5-ID must end with @mulearn (e.g. yourname@mulearn)").max(80, "\xB5-ID must be 80 characters or fewer").regex(
-  /^[a-zA-Z0-9._-]{2,}@mulearn$/i,
-  "\xB5-ID must end with @mulearn (for example, yourname@mulearn)"
-);
-var contactNumberSchema = z3.string().trim().min(10, "Contact / WhatsApp number must contain at least 10 digits").max(20, "Contact number must be 20 characters or fewer").regex(/^\+?[0-9\s()-]{10,20}$/, "Enter a valid phone or WhatsApp number").refine((val) => val.replace(/\D/g, "").length >= 10, {
-  message: "Contact number must contain at least 10 digits"
-});
-var semesterSchema = z3.enum(DEFAULT_ELIGIBLE_SEMESTERS, {
-  errorMap: () => ({ message: "Select a valid class / semester (S1\u2013S8)." })
-});
-var divisionSchema = z3.enum(DEFAULT_ELIGIBLE_DIVISIONS, {
-  errorMap: () => ({ message: "Select a valid division (A\u2013D)." })
-});
-var onboardingRegistrationSchema = z3.object({
-  fullName: z3.string().trim().min(2, "Full name is required").max(120),
-  department: z3.string().trim().min(2, "Department is required").max(120),
-  semester: semesterSchema,
-  division: divisionSchema,
-  academicYear: z3.string().trim().max(40).optional().default(""),
-  muId: muIdSchema,
-  linkedinUrl: linkedinProfileUrlSchema,
-  contactNumber: contactNumberSchema,
-  avatarEvidenceId: z3.string().trim().max(80).optional().nullable(),
-  useOAuthAvatar: z3.boolean().optional().default(true),
-  rulesAcknowledged: z3.literal(true, {
-    errorMap: () => ({ message: "You must acknowledge all \xB5MENT programme rules to register" })
-  }),
-  turnstileToken: z3.string().trim().max(2048).optional()
-}).strict();
-var profileUpdateSchema = z3.object({
-  fullName: z3.string().trim().min(2).max(120).optional(),
-  department: z3.string().trim().min(2).max(120).optional(),
-  semester: semesterSchema.optional(),
-  division: z3.string().trim().min(1).max(40).optional(),
-  academicYear: z3.string().trim().max(40).optional(),
-  linkedinUrl: linkedinProfileUrlSchema.optional(),
-  contactNumber: contactNumberSchema.optional(),
-  avatarEvidenceId: z3.string().trim().max(80).optional().nullable()
-}).strict();
-var personalGoalSchema = z3.object({
-  title: z3.string().trim().min(4, "Goal title must be at least 4 characters").max(140),
-  category: z3.string().trim().min(2, "Goal category is required").max(80),
-  description: z3.string().trim().min(20, "Describe your 30-day commitment (min 20 chars)").max(2e3),
-  expectedOutcome: z3.string().trim().min(10, "Describe your expected outcome after 30 days").max(1e3)
-}).strict();
-var submissionTaskInputSchema = z3.object({
-  title: z3.string().trim().min(2, "\xB5Learn task title is required").max(250),
-  taskHashtag: z3.string().trim().min(2, "Official \xB5Learn task hashtag is required").max(120, "Task hashtag is too long"),
-  taskUrl: safeOptionalHttpUrlSchema,
-  description: z3.string().trim().max(500).optional().default("")
-}).strict();
-var dailySubmissionSchema = z3.object({
-  activityDescription: z3.string().trim().min(15, "Describe your personal goal activity (min 15 characters)").max(2e3),
-  learningSummary: z3.string().trim().max(1e3).optional().default(""),
-  linkedinPostUrl: linkedinPostUrlSchema,
-  declaredHashtags: z3.array(z3.string().trim().min(2).max(60)).min(1, "Declare the programme hashtags included in your LinkedIn post").max(20),
-  tasks: z3.array(submissionTaskInputSchema).min(1, "At least one completed \xB5Learn dashboard task is required").max(10),
-  evidenceFileId: z3.string().trim().max(80).optional().nullable(),
-  additionalEvidenceUrl: safeOptionalHttpUrlSchema,
-  turnstileToken: z3.string().trim().max(2048).optional()
-}).strict();
-var adminGoalDecisionSchema = z3.object({
-  decision: z3.enum(["approved", "rejected"]),
-  remarks: z3.string().trim().max(1e3).optional().default(""),
-  version: z3.number().int().positive()
-}).strict().refine((d) => d.decision !== "rejected" || d.remarks.trim().length >= 5, {
-  message: "Meaningful rejection remarks (min 5 characters) are required",
-  path: ["remarks"]
-});
-var adminSubmissionDecisionSchema = z3.object({
-  decision: z3.enum(["verified", "rejected"]),
-  remarks: z3.string().trim().max(1e3).optional().default(""),
-  rejectionReason: z3.string().trim().max(300).optional().default(""),
-  checklist: z3.object({
-    relatesToGoal: z3.boolean(),
-    linkedinMatchesActivity: z3.boolean(),
-    linkedinBelongsToParticipant: z3.boolean(),
-    requiredHashtagsPresent: z3.boolean(),
-    mulearnTaskReported: z3.boolean(),
-    mulearnTaskVerified: z3.boolean(),
-    evidenceRelevant: z3.boolean(),
-    appearsGenuine: z3.boolean()
-  }),
-  version: z3.number().int().positive()
-}).strict().refine((d) => d.decision !== "rejected" || d.remarks.trim().length >= 5, {
-  message: "Meaningful rejection remarks (min 5 characters) are required",
-  path: ["remarks"]
-});
-var evidenceAuthorizeSchema = z3.object({
-  purpose: z3.enum(["profile_avatar", "submission_evidence"]),
-  mimeType: z3.enum(["image/webp", "image/jpeg", "image/png", "application/pdf"]),
-  fileSize: z3.number().int().positive().max(2 * 1024 * 1024),
-  originalFilename: z3.string().trim().min(1).max(180),
-  challengeDayId: z3.string().trim().max(80).optional().nullable()
-}).strict();
-var adminAnnouncementSchema = z3.object({
-  title: z3.string().trim().min(3).max(160),
-  body: z3.string().trim().min(10).max(4e3),
-  priority: z3.enum(["normal", "important", "urgent"]).default("normal"),
-  publish: z3.boolean().default(true)
-}).strict();
-var adminSettingsUpdateSchema = z3.object({
-  name: z3.string().trim().min(2).max(120).optional(),
-  description: z3.string().trim().min(10).max(2e3).optional(),
-  activityStartDate: z3.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD format").nullable().optional(),
-  durationDays: z3.number().int().min(1).max(90).optional(),
-  registrationOpenAt: z3.string().datetime().nullable().optional(),
-  registrationCloseAt: z3.string().datetime().nullable().optional(),
-  status: z3.enum([
-    "draft",
-    "registration_open",
-    "registration_closed",
-    "active",
-    "verification",
-    "completed",
-    "archived"
-  ]).optional(),
-  requiredHashtags: z3.array(z3.string().trim().min(2).max(50)).min(1).max(10).optional(),
-  config: z3.object({
-    allowDisqualifiedSubmissions: z3.boolean().optional(),
-    allowGoalRevisionAfterApproval: z3.boolean().optional(),
-    allowRejectedCorrectionWithinWindow: z3.boolean().optional(),
-    allowRejectedCorrectionAfterDeadline: z3.boolean().optional(),
-    maxEvidenceSizeBytes: z3.number().int().min(5e4).max(5e6).optional(),
-    maxPdfSizeBytes: z3.number().int().min(1e5).max(1e7).optional(),
-    eligibleDepartments: z3.array(z3.string().trim().min(2).max(120)).min(1).optional(),
-    eligibleDivisions: z3.array(z3.string().trim().min(1).max(40)).min(1).optional(),
-    goalCategories: z3.array(z3.string().trim().min(2).max(80)).min(1).optional(),
-    officialContactEmail: z3.string().email().nullable().optional()
-  }).strict().optional()
-}).strict();
-var adminIncidentSchema = z3.object({
-  challengeDayId: z3.string().trim().max(80).nullable().optional(),
-  title: z3.string().trim().min(4).max(160),
-  description: z3.string().trim().min(10).max(2e3),
-  incidentStartAt: z3.string().datetime(),
-  incidentEndAt: z3.string().datetime(),
-  extendedCloseAt: z3.string().datetime().nullable().optional()
-}).strict();
+// server/goal-handlers.ts
+import { FieldValue as FieldValue3 } from "firebase-admin/firestore";
 
 // server/mentor-allocation.ts
 import { FieldValue as FieldValue2, Timestamp as Timestamp2 } from "firebase-admin/firestore";
@@ -2001,6 +1785,289 @@ function computeBalancedDistributionPlan(params) {
   return { assignments, mentorCounts };
 }
 
+// server/goal-handlers.ts
+var DEFAULT_CHALLENGE_ID3 = "audere-26";
+async function handleSyncGoalMentor(request, requestId, env = process.env) {
+  const caller = await requireVerifiedAdminCaller(request, env);
+  if (caller.role !== "user") {
+    throw new ForbiddenError("STUDENT_ONLY", "Only student accounts can sync personal goals.");
+  }
+  const body = await request.json().catch(() => null);
+  const challengeId = typeof body?.challengeId === "string" && body.challengeId.trim() ? body.challengeId.trim() : DEFAULT_CHALLENGE_ID3;
+  const enrollmentId = `${challengeId}_${caller.uid}`;
+  const db = getFirebaseAdminDb(env);
+  const alloc = await allocateStudentToLeastLoadedMentor({
+    db,
+    studentUid: caller.uid,
+    challengeId
+  });
+  const assignedMentorId = alloc.assignedMentorId;
+  if (!assignedMentorId) {
+    return jsonResponse(
+      { ok: true, enrollmentId, assignedMentorId: null, fallbackToAdmin: true },
+      200,
+      requestId
+    );
+  }
+  const goalRef = db.collection("personalGoals").doc(enrollmentId);
+  const mentorRef = db.collection("mentors").doc(assignedMentorId);
+  let updatedPendingCount = false;
+  await db.runTransaction(async (tx) => {
+    const [goalSnap, mentorSnap] = await Promise.all([tx.get(goalRef), tx.get(mentorRef)]);
+    if (!goalSnap.exists) {
+      throw new NotFoundError("Personal goal not found.");
+    }
+    const goal = goalSnap.data() ?? {};
+    if (goal["uid"] !== caller.uid) {
+      throw new ForbiddenError("FORBIDDEN", "You cannot modify another student's personal goal.");
+    }
+    const prevMentorId = typeof goal["assignedMentorId"] === "string" && goal["assignedMentorId"].trim() ? goal["assignedMentorId"].trim() : null;
+    const isPending = goal["verificationStatus"] === "pending_review";
+    const lastCountedVersion = Number(goal["mentorPendingCountedVersion"] ?? 0);
+    const currentVersion = Number(goal["version"] ?? 1);
+    const needsMentorStamp = prevMentorId !== assignedMentorId;
+    const needsPendingIncrement = isPending && mentorSnap.exists && (needsMentorStamp || lastCountedVersion < currentVersion);
+    if (needsMentorStamp || needsPendingIncrement) {
+      tx.update(goalRef, {
+        assignedMentorId,
+        ...needsPendingIncrement ? { mentorPendingCountedVersion: currentVersion } : {},
+        updatedAt: goal["updatedAt"] ?? FieldValue3.serverTimestamp()
+      });
+    }
+    if (needsPendingIncrement) {
+      tx.update(mentorRef, {
+        pendingGoalCount: FieldValue3.increment(1),
+        updatedAt: FieldValue3.serverTimestamp()
+      });
+      updatedPendingCount = true;
+    }
+  });
+  return jsonResponse(
+    { ok: true, enrollmentId, assignedMentorId, updatedPendingCount },
+    200,
+    requestId
+  );
+}
+
+// server/submission-handlers.ts
+import { FieldValue as FieldValue4, Timestamp as Timestamp3 } from "firebase-admin/firestore";
+import { z as z4 } from "zod";
+
+// shared/validation/schemas.ts
+import { z as z3 } from "zod";
+var LINKEDIN_PLACEHOLDER_SLUGS = /* @__PURE__ */ new Set([
+  "your-name",
+  "your-profile",
+  "username",
+  "user-name",
+  "profile",
+  "example",
+  "test",
+  "test-user",
+  "johndoe",
+  "john-doe"
+]);
+function isValidLinkedInUrl(raw) {
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase();
+    return APPROVED_LINKEDIN_HOSTS.includes(host);
+  } catch {
+    return false;
+  }
+}
+function isValidLinkedInProfileUrl(raw) {
+  if (!isValidLinkedInUrl(raw)) return false;
+  try {
+    const parsed = new URL(raw.trim());
+    const match = /^\/in\/([a-zA-Z0-9%._-]{3,100})\/?$/.exec(parsed.pathname);
+    if (!match?.[1]) return false;
+    const slug = decodeURIComponent(match[1]).toLowerCase();
+    if (LINKEDIN_PLACEHOLDER_SLUGS.has(slug)) return false;
+    return /[a-z0-9]/i.test(slug);
+  } catch {
+    return false;
+  }
+}
+function isValidLinkedInPostUrl(raw) {
+  if (!isValidLinkedInUrl(raw)) return false;
+  try {
+    const parsed = new URL(raw.trim());
+    return /^\/(posts|feed\/update|pulse)\/[a-zA-Z0-9%._:/-]{4,}$/i.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
+function isValidHttpUrl(raw) {
+  try {
+    const parsed = new URL(raw.trim());
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+function normalizeHashtag(tag) {
+  const trimmed = tag.trim();
+  if (!trimmed) return "";
+  const withHash = trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
+  return withHash.toLowerCase();
+}
+function hasAllRequiredHashtags(declared, required) {
+  const normalizedDeclared = new Set(declared.map(normalizeHashtag).filter(Boolean));
+  return required.every((req) => normalizedDeclared.has(normalizeHashtag(req)));
+}
+var safeOptionalHttpUrlSchema = z3.string().trim().max(500).optional().or(z3.literal("")).refine((val) => !val || isValidHttpUrl(val), {
+  message: "Must be a valid http:// or https:// URL"
+});
+var linkedinProfileUrlSchema = z3.string().trim().min(1, "LinkedIn profile URL is required").max(500).refine(isValidLinkedInProfileUrl, {
+  message: "Provide a genuine LinkedIn profile URL (https://www.linkedin.com/in/your-handle)"
+});
+var linkedinPostUrlSchema = z3.string().trim().min(1, "LinkedIn post URL is required").max(500).refine(isValidLinkedInPostUrl, {
+  message: "Provide a genuine LinkedIn post URL (e.g. linkedin.com/posts/... or linkedin.com/feed/update/...)"
+});
+var muIdSchema = z3.string().trim().min(10, "\xB5-ID must end with @mulearn (e.g. yourname@mulearn)").max(80, "\xB5-ID must be 80 characters or fewer").regex(
+  /^[a-zA-Z0-9._-]{2,}@mulearn$/i,
+  "\xB5-ID must end with @mulearn (for example, yourname@mulearn)"
+);
+var contactNumberSchema = z3.string().trim().min(10, "Contact / WhatsApp number must contain at least 10 digits").max(20, "Contact number must be 20 characters or fewer").regex(/^\+?[0-9\s()-]{10,20}$/, "Enter a valid phone or WhatsApp number").refine((val) => val.replace(/\D/g, "").length >= 10, {
+  message: "Contact number must contain at least 10 digits"
+});
+var semesterSchema = z3.enum(DEFAULT_ELIGIBLE_SEMESTERS, {
+  errorMap: () => ({ message: "Select a valid class / semester (S1\u2013S8)." })
+});
+var divisionSchema = z3.enum(DEFAULT_ELIGIBLE_DIVISIONS, {
+  errorMap: () => ({ message: "Select a valid division (A\u2013D)." })
+});
+var onboardingRegistrationSchema = z3.object({
+  fullName: z3.string().trim().min(2, "Full name is required").max(120),
+  department: z3.string().trim().min(2, "Department is required").max(120),
+  semester: semesterSchema,
+  division: divisionSchema,
+  academicYear: z3.string().trim().max(40).optional().default(""),
+  muId: muIdSchema,
+  linkedinUrl: linkedinProfileUrlSchema,
+  contactNumber: contactNumberSchema,
+  avatarEvidenceId: z3.string().trim().max(80).optional().nullable(),
+  useOAuthAvatar: z3.boolean().optional().default(true),
+  rulesAcknowledged: z3.literal(true, {
+    errorMap: () => ({ message: "You must acknowledge all \xB5MENT programme rules to register" })
+  }),
+  turnstileToken: z3.string().trim().max(2048).optional()
+}).strict();
+var profileUpdateSchema = z3.object({
+  fullName: z3.string().trim().min(2).max(120).optional(),
+  department: z3.string().trim().min(2).max(120).optional(),
+  semester: semesterSchema.optional(),
+  division: z3.string().trim().min(1).max(40).optional(),
+  academicYear: z3.string().trim().max(40).optional(),
+  linkedinUrl: linkedinProfileUrlSchema.optional(),
+  contactNumber: contactNumberSchema.optional(),
+  avatarEvidenceId: z3.string().trim().max(80).optional().nullable()
+}).strict();
+var personalGoalSchema = z3.object({
+  title: z3.string().trim().min(4, "Goal title must be at least 4 characters").max(140),
+  category: z3.string().trim().min(2, "Goal category is required").max(80),
+  description: z3.string().trim().min(20, "Describe your 30-day commitment (min 20 chars)").max(2e3),
+  expectedOutcome: z3.string().trim().min(10, "Describe your expected outcome after 30 days").max(1e3)
+}).strict();
+var submissionTaskInputSchema = z3.object({
+  title: z3.string().trim().min(2, "\xB5Learn task title is required").max(250),
+  taskHashtag: z3.string().trim().min(2, "Official \xB5Learn task hashtag is required").max(120, "Task hashtag is too long"),
+  taskUrl: safeOptionalHttpUrlSchema,
+  description: z3.string().trim().max(500).optional().default("")
+}).strict();
+var dailySubmissionSchema = z3.object({
+  activityDescription: z3.string().trim().min(15, "Describe your personal goal activity (min 15 characters)").max(2e3),
+  learningSummary: z3.string().trim().max(1e3).optional().default(""),
+  linkedinPostUrl: linkedinPostUrlSchema,
+  declaredHashtags: z3.array(z3.string().trim().min(2).max(60)).min(1, "Declare the programme hashtags included in your LinkedIn post").max(20),
+  tasks: z3.array(submissionTaskInputSchema).min(1, "At least one completed \xB5Learn dashboard task is required").max(10),
+  evidenceFileId: z3.string().trim().max(80).optional().nullable(),
+  additionalEvidenceUrl: safeOptionalHttpUrlSchema,
+  turnstileToken: z3.string().trim().max(2048).optional()
+}).strict();
+var adminGoalDecisionSchema = z3.object({
+  decision: z3.enum(["approved", "rejected"]),
+  remarks: z3.string().trim().max(1e3).optional().default(""),
+  version: z3.number().int().positive()
+}).strict().refine((d) => d.decision !== "rejected" || d.remarks.trim().length >= 5, {
+  message: "Meaningful rejection remarks (min 5 characters) are required",
+  path: ["remarks"]
+});
+var adminSubmissionDecisionSchema = z3.object({
+  decision: z3.enum(["verified", "rejected"]),
+  remarks: z3.string().trim().max(1e3).optional().default(""),
+  rejectionReason: z3.string().trim().max(300).optional().default(""),
+  checklist: z3.object({
+    relatesToGoal: z3.boolean(),
+    linkedinMatchesActivity: z3.boolean(),
+    linkedinBelongsToParticipant: z3.boolean(),
+    requiredHashtagsPresent: z3.boolean(),
+    mulearnTaskReported: z3.boolean(),
+    mulearnTaskVerified: z3.boolean(),
+    evidenceRelevant: z3.boolean(),
+    appearsGenuine: z3.boolean()
+  }),
+  version: z3.number().int().positive()
+}).strict().refine((d) => d.decision !== "rejected" || d.remarks.trim().length >= 5, {
+  message: "Meaningful rejection remarks (min 5 characters) are required",
+  path: ["remarks"]
+});
+var evidenceAuthorizeSchema = z3.object({
+  purpose: z3.enum(["profile_avatar", "submission_evidence"]),
+  mimeType: z3.enum(["image/webp", "image/jpeg", "image/png", "application/pdf"]),
+  fileSize: z3.number().int().positive().max(2 * 1024 * 1024),
+  originalFilename: z3.string().trim().min(1).max(180),
+  challengeDayId: z3.string().trim().max(80).optional().nullable()
+}).strict();
+var adminAnnouncementSchema = z3.object({
+  title: z3.string().trim().min(3).max(160),
+  body: z3.string().trim().min(10).max(4e3),
+  priority: z3.enum(["normal", "important", "urgent"]).default("normal"),
+  publish: z3.boolean().default(true)
+}).strict();
+var adminSettingsUpdateSchema = z3.object({
+  name: z3.string().trim().min(2).max(120).optional(),
+  description: z3.string().trim().min(10).max(2e3).optional(),
+  activityStartDate: z3.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD format").nullable().optional(),
+  durationDays: z3.number().int().min(1).max(90).optional(),
+  registrationOpenAt: z3.string().datetime().nullable().optional(),
+  registrationCloseAt: z3.string().datetime().nullable().optional(),
+  status: z3.enum([
+    "draft",
+    "registration_open",
+    "registration_closed",
+    "active",
+    "verification",
+    "completed",
+    "archived"
+  ]).optional(),
+  requiredHashtags: z3.array(z3.string().trim().min(2).max(50)).min(1).max(10).optional(),
+  config: z3.object({
+    allowDisqualifiedSubmissions: z3.boolean().optional(),
+    allowGoalRevisionAfterApproval: z3.boolean().optional(),
+    allowRejectedCorrectionWithinWindow: z3.boolean().optional(),
+    allowRejectedCorrectionAfterDeadline: z3.boolean().optional(),
+    maxEvidenceSizeBytes: z3.number().int().min(5e4).max(5e6).optional(),
+    maxPdfSizeBytes: z3.number().int().min(1e5).max(1e7).optional(),
+    eligibleDepartments: z3.array(z3.string().trim().min(2).max(120)).min(1).optional(),
+    eligibleDivisions: z3.array(z3.string().trim().min(1).max(40)).min(1).optional(),
+    goalCategories: z3.array(z3.string().trim().min(2).max(80)).min(1).optional(),
+    officialContactEmail: z3.string().email().nullable().optional()
+  }).strict().optional()
+}).strict();
+var adminIncidentSchema = z3.object({
+  challengeDayId: z3.string().trim().max(80).nullable().optional(),
+  title: z3.string().trim().min(4).max(160),
+  description: z3.string().trim().min(10).max(2e3),
+  incidentStartAt: z3.string().datetime(),
+  incidentEndAt: z3.string().datetime(),
+  extendedCloseAt: z3.string().datetime().nullable().optional()
+}).strict();
+
 // server/task-catalog.ts
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -2133,7 +2200,7 @@ function validateOfficialTaskHashtag(rawHashtag, catalogPathOverride) {
 }
 
 // server/submission-handlers.ts
-var DEFAULT_CHALLENGE_ID3 = "audere-26";
+var DEFAULT_CHALLENGE_ID4 = "audere-26";
 var DEFAULT_REQUIRED_HASHTAGS = ["#uMENT", "#uLearnSBC", "#AUDERE26"];
 function toMillis2(val) {
   if (val instanceof Timestamp3) return val.toMillis();
@@ -2152,7 +2219,7 @@ function buildSubmissionId(enrollmentId, dayNumber) {
   return `${enrollmentId}_day_${String(dayNumber).padStart(2, "0")}`;
 }
 var createSubmissionBodySchema = dailySubmissionSchema.extend({
-  challengeId: z4.string().trim().min(2).max(80).optional().default(DEFAULT_CHALLENGE_ID3)
+  challengeId: z4.string().trim().min(2).max(80).optional().default(DEFAULT_CHALLENGE_ID4)
 });
 var updateSubmissionBodySchema = dailySubmissionSchema.extend({
   submissionId: z4.string().trim().min(4).max(160)
@@ -2174,7 +2241,7 @@ async function handleCreateSubmission(request, requestId, env = process.env) {
     );
   }
   const data = parsed.data;
-  const challengeId = data.challengeId || DEFAULT_CHALLENGE_ID3;
+  const challengeId = data.challengeId || DEFAULT_CHALLENGE_ID4;
   const enrollmentId = `${challengeId}_${caller.uid}`;
   let catalogVersion = "";
   const validatedTasks = data.tasks.map((t, i) => {
@@ -2306,7 +2373,7 @@ async function handleCreateSubmission(request, requestId, env = process.env) {
       tx.update(evRef, {
         submissionId,
         status: "attached",
-        updatedAt: FieldValue3.serverTimestamp()
+        updatedAt: FieldValue4.serverTimestamp()
       });
       createdAttachment = {
         fileId: evSnap.id,
@@ -2347,8 +2414,8 @@ async function handleCreateSubmission(request, requestId, env = process.env) {
       reviewRemarks: null,
       rejectionReason: null,
       reviewChecklist: null,
-      submittedAt: FieldValue3.serverTimestamp(),
-      updatedAt: FieldValue3.serverTimestamp(),
+      submittedAt: FieldValue4.serverTimestamp(),
+      updatedAt: FieldValue4.serverTimestamp(),
       reviewedAt: null,
       version: 1,
       revisions: [initialRevision],
@@ -2363,8 +2430,8 @@ async function handleCreateSubmission(request, requestId, env = process.env) {
       const mentorSnap = await tx.get(mentorRef);
       if (mentorSnap.exists) {
         tx.update(mentorRef, {
-          pendingSubmissionCount: FieldValue3.increment(1),
-          updatedAt: FieldValue3.serverTimestamp()
+          pendingSubmissionCount: FieldValue4.increment(1),
+          updatedAt: FieldValue4.serverTimestamp()
         });
       }
     }
@@ -2376,7 +2443,7 @@ async function handleCreateSubmission(request, requestId, env = process.env) {
       resourceId: submissionId,
       isRead: false,
       readAt: null,
-      createdAt: FieldValue3.serverTimestamp()
+      createdAt: FieldValue4.serverTimestamp()
     });
   });
   const committed = await subRef.get();
@@ -2435,7 +2502,7 @@ async function handleUpdateSubmission(request, requestId, env = process.env) {
     if (cur["status"] === "verified") {
       throw new ForbiddenError("SUBMISSION_LOCKED", "Verified submissions cannot be edited.");
     }
-    const challengeId = String(cur["challengeId"] ?? DEFAULT_CHALLENGE_ID3);
+    const challengeId = String(cur["challengeId"] ?? DEFAULT_CHALLENGE_ID4);
     const dayId = String(cur["dayId"] ?? "");
     const [challengeSnap, daySnap] = await Promise.all([
       tx.get(db.collection("challenges").doc(challengeId)),
@@ -2485,7 +2552,7 @@ async function handleUpdateSubmission(request, requestId, env = process.env) {
       muLearnTasks: validatedTasks,
       additionalEvidenceUrl: data.additionalEvidenceUrl || null,
       status: "pending_review",
-      updatedAt: FieldValue3.serverTimestamp(),
+      updatedAt: FieldValue4.serverTimestamp(),
       version: nextVersion,
       revisions: [nextRev, ...prevRevs].slice(0, 15)
     });
@@ -2495,8 +2562,8 @@ async function handleUpdateSubmission(request, requestId, env = process.env) {
       const mentorSnap = await tx.get(mentorRef);
       if (mentorSnap.exists) {
         tx.update(mentorRef, {
-          pendingSubmissionCount: FieldValue3.increment(1),
-          updatedAt: FieldValue3.serverTimestamp()
+          pendingSubmissionCount: FieldValue4.increment(1),
+          updatedAt: FieldValue4.serverTimestamp()
         });
       }
     }
@@ -2518,7 +2585,7 @@ async function handleUpdateSubmission(request, requestId, env = process.env) {
 }
 
 // server/review-handlers.ts
-import { FieldValue as FieldValue4, Timestamp as Timestamp4 } from "firebase-admin/firestore";
+import { FieldValue as FieldValue5, Timestamp as Timestamp4 } from "firebase-admin/firestore";
 import { z as z5 } from "zod";
 function toIso2(val) {
   if (val instanceof Timestamp4) return val.toDate().toISOString();
@@ -2680,8 +2747,8 @@ async function handleReviewSubmission(request, requestId, env = process.env) {
       reviewRemarks: effectiveRemarks,
       rejectionReason: input.decision === "rejected" ? input.rejectionReason || input.remarks : null,
       reviewChecklist: checklist,
-      reviewedAt: FieldValue4.serverTimestamp(),
-      updatedAt: FieldValue4.serverTimestamp(),
+      reviewedAt: FieldValue5.serverTimestamp(),
+      updatedAt: FieldValue5.serverTimestamp(),
       version: nextVersion
     });
     const existingProgress = progressSnap.data() ?? {};
@@ -2703,9 +2770,9 @@ async function handleReviewSubmission(request, requestId, env = process.env) {
         dayStatuses,
         dayTaskCounts,
         ...counters,
-        lastSubmissionAt: sub["submittedAt"] ?? FieldValue4.serverTimestamp(),
+        lastSubmissionAt: sub["submittedAt"] ?? FieldValue5.serverTimestamp(),
         schemaVersion: 1,
-        updatedAt: FieldValue4.serverTimestamp()
+        updatedAt: FieldValue5.serverTimestamp()
       },
       { merge: true }
     );
@@ -2714,23 +2781,23 @@ async function handleReviewSubmission(request, requestId, env = process.env) {
       tx.update(mentorRef, {
         pendingSubmissionCount: Math.max(0, Number(md["pendingSubmissionCount"] ?? 0) - 1),
         ...caller.uid === assignedMentorId ? {
-          totalApprovedReviews: FieldValue4.increment(input.decision === "verified" ? 1 : 0),
-          totalRejectedReviews: FieldValue4.increment(input.decision === "rejected" ? 1 : 0)
+          totalApprovedReviews: FieldValue5.increment(input.decision === "verified" ? 1 : 0),
+          totalRejectedReviews: FieldValue5.increment(input.decision === "rejected" ? 1 : 0)
         } : {},
-        updatedAt: FieldValue4.serverTimestamp()
+        updatedAt: FieldValue5.serverTimestamp()
       });
     } else if (mentorRef && mentorSnap?.exists && caller.uid === assignedMentorId && input.override) {
       tx.update(mentorRef, {
-        totalApprovedReviews: FieldValue4.increment(input.decision === "verified" ? 1 : 0),
-        totalRejectedReviews: FieldValue4.increment(input.decision === "rejected" ? 1 : 0),
-        updatedAt: FieldValue4.serverTimestamp()
+        totalApprovedReviews: FieldValue5.increment(input.decision === "verified" ? 1 : 0),
+        totalRejectedReviews: FieldValue5.increment(input.decision === "rejected" ? 1 : 0),
+        updatedAt: FieldValue5.serverTimestamp()
       });
     }
     if (reviewerMentorRef && reviewerMentorSnap?.exists && isMentor) {
       tx.update(reviewerMentorRef, {
-        totalApprovedReviews: FieldValue4.increment(input.decision === "verified" ? 1 : 0),
-        totalRejectedReviews: FieldValue4.increment(input.decision === "rejected" ? 1 : 0),
-        updatedAt: FieldValue4.serverTimestamp()
+        totalApprovedReviews: FieldValue5.increment(input.decision === "verified" ? 1 : 0),
+        totalRejectedReviews: FieldValue5.increment(input.decision === "rejected" ? 1 : 0),
+        updatedAt: FieldValue5.serverTimestamp()
       });
     }
     const reviewLogRef = db.collection("verificationLogs").doc();
@@ -2747,7 +2814,7 @@ async function handleReviewSubmission(request, requestId, env = process.env) {
       remarks: effectiveRemarks,
       override: input.override,
       overrideReason: input.override ? input.overrideReason : null,
-      createdAt: FieldValue4.serverTimestamp()
+      createdAt: FieldValue5.serverTimestamp()
     });
     const auditRef = db.collection("auditLogs").doc();
     tx.set(auditRef, {
@@ -2766,7 +2833,7 @@ async function handleReviewSubmission(request, requestId, env = process.env) {
         override: input.override,
         overrideReason: input.override ? input.overrideReason : null
       },
-      createdAt: FieldValue4.serverTimestamp()
+      createdAt: FieldValue5.serverTimestamp()
     });
     const notifRef = db.collection("notifications").doc(studentUid).collection("items").doc(`sub_review_${input.submissionId}_v${nextVersion}`);
     tx.set(notifRef, {
@@ -2777,7 +2844,7 @@ async function handleReviewSubmission(request, requestId, env = process.env) {
       resourceId: input.submissionId,
       isRead: false,
       readAt: null,
-      createdAt: FieldValue4.serverTimestamp()
+      createdAt: FieldValue5.serverTimestamp()
     });
     resultPayload = {
       id: input.submissionId,
@@ -2881,9 +2948,9 @@ async function handleReviewGoal(request, requestId, env = process.env) {
       reviewedByRole: caller.role,
       reviewerRemarks: effectiveRemarks,
       reviewRemarks: effectiveRemarks,
-      approvedAt: input.decision === "approved" ? FieldValue4.serverTimestamp() : null,
-      reviewedAt: FieldValue4.serverTimestamp(),
-      updatedAt: FieldValue4.serverTimestamp(),
+      approvedAt: input.decision === "approved" ? FieldValue5.serverTimestamp() : null,
+      reviewedAt: FieldValue5.serverTimestamp(),
+      updatedAt: FieldValue5.serverTimestamp(),
       version: nextVersion
     });
     if (mentorRef && mentorSnap?.exists && previousStatus === "pending_review") {
@@ -2891,10 +2958,10 @@ async function handleReviewGoal(request, requestId, env = process.env) {
       tx.update(mentorRef, {
         pendingGoalCount: Math.max(0, Number(md["pendingGoalCount"] ?? 0) - 1),
         ...caller.uid === assignedMentorId ? {
-          totalApprovedReviews: FieldValue4.increment(input.decision === "approved" ? 1 : 0),
-          totalRejectedReviews: FieldValue4.increment(input.decision === "rejected" ? 1 : 0)
+          totalApprovedReviews: FieldValue5.increment(input.decision === "approved" ? 1 : 0),
+          totalRejectedReviews: FieldValue5.increment(input.decision === "rejected" ? 1 : 0)
         } : {},
-        updatedAt: FieldValue4.serverTimestamp()
+        updatedAt: FieldValue5.serverTimestamp()
       });
     }
     const reviewLogRef = db.collection("verificationLogs").doc();
@@ -2911,7 +2978,7 @@ async function handleReviewGoal(request, requestId, env = process.env) {
       remarks: effectiveRemarks,
       override: input.override,
       overrideReason: input.override ? input.overrideReason : null,
-      createdAt: FieldValue4.serverTimestamp()
+      createdAt: FieldValue5.serverTimestamp()
     });
     const auditRef = db.collection("auditLogs").doc();
     tx.set(auditRef, {
@@ -2929,7 +2996,7 @@ async function handleReviewGoal(request, requestId, env = process.env) {
         override: input.override,
         overrideReason: input.override ? input.overrideReason : null
       },
-      createdAt: FieldValue4.serverTimestamp()
+      createdAt: FieldValue5.serverTimestamp()
     });
     const notifRef = db.collection("notifications").doc(studentUid).collection("items").doc(`goal_review_${input.goalId}_v${nextVersion}`);
     tx.set(notifRef, {
@@ -2940,7 +3007,7 @@ async function handleReviewGoal(request, requestId, env = process.env) {
       resourceId: input.goalId,
       isRead: false,
       readAt: null,
-      createdAt: FieldValue4.serverTimestamp()
+      createdAt: FieldValue5.serverTimestamp()
     });
     resultPayload = {
       id: input.goalId,
@@ -3281,9 +3348,9 @@ async function handleMentorDetail(request, requestId, env = process.env) {
 }
 
 // server/mentor-admin-handlers.ts
-import { FieldValue as FieldValue5, Timestamp as Timestamp5 } from "firebase-admin/firestore";
+import { FieldValue as FieldValue6, Timestamp as Timestamp5 } from "firebase-admin/firestore";
 import { z as z6 } from "zod";
-var DEFAULT_CHALLENGE_ID4 = "audere-26";
+var DEFAULT_CHALLENGE_ID5 = "audere-26";
 function toIso3(val) {
   if (val instanceof Timestamp5) return val.toDate().toISOString();
   if (typeof val === "string") return val;
@@ -3423,7 +3490,7 @@ async function handleAdminPromoteMentor(request, requestId, env = process.env) {
     const avatarUrl = typeof userData["photoURL"] === "string" ? userData["photoURL"] : null;
     tx.update(userRef, {
       role: "mentor",
-      updatedAt: FieldValue5.serverTimestamp()
+      updatedAt: FieldValue6.serverTimestamp()
     });
     if (mentorSnap.exists) {
       tx.update(mentorRef, {
@@ -3432,7 +3499,7 @@ async function handleAdminPromoteMentor(request, requestId, env = process.env) {
         avatarUrl,
         isActive,
         availableForAssignment,
-        updatedAt: FieldValue5.serverTimestamp()
+        updatedAt: FieldValue6.serverTimestamp()
       });
     } else {
       tx.set(mentorRef, {
@@ -3448,9 +3515,9 @@ async function handleAdminPromoteMentor(request, requestId, env = process.env) {
         totalApprovedReviews: 0,
         totalRejectedReviews: 0,
         lastAssignedAt: null,
-        createdAt: FieldValue5.serverTimestamp(),
+        createdAt: FieldValue6.serverTimestamp(),
         createdBy: caller.uid,
-        updatedAt: FieldValue5.serverTimestamp()
+        updatedAt: FieldValue6.serverTimestamp()
       });
     }
     const logRef = db.collection("auditLogs").doc();
@@ -3463,7 +3530,7 @@ async function handleAdminPromoteMentor(request, requestId, env = process.env) {
       resourceType: "user",
       resourceId: uid,
       metadata: { email, isActive, availableForAssignment },
-      createdAt: FieldValue5.serverTimestamp()
+      createdAt: FieldValue6.serverTimestamp()
     });
   });
   return jsonResponse({ ok: true, uid, role: "mentor" }, 200, requestId);
@@ -3480,7 +3547,7 @@ async function handleAdminUpdateMentor(request, requestId, env = process.env) {
   const db = getFirebaseAdminDb(env);
   const mentorRef = db.collection("mentors").doc(uid);
   const updates = {
-    updatedAt: FieldValue5.serverTimestamp()
+    updatedAt: FieldValue6.serverTimestamp()
   };
   if (isActive !== void 0) {
     updates["isActive"] = isActive;
@@ -3508,7 +3575,7 @@ async function handleAdminUpdateMentor(request, requestId, env = process.env) {
     if (isActive === true && userData["role"] !== "mentor") {
       tx.update(userRef, {
         role: "mentor",
-        updatedAt: FieldValue5.serverTimestamp()
+        updatedAt: FieldValue6.serverTimestamp()
       });
     }
     const logRef = db.collection("auditLogs").doc();
@@ -3521,7 +3588,7 @@ async function handleAdminUpdateMentor(request, requestId, env = process.env) {
       resourceType: "mentor",
       resourceId: uid,
       metadata: { isActive, availableForAssignment },
-      createdAt: FieldValue5.serverTimestamp()
+      createdAt: FieldValue6.serverTimestamp()
     });
   });
   return jsonResponse({ ok: true, uid }, 200, requestId);
@@ -3550,13 +3617,13 @@ async function handleAdminDemoteMentor(request, requestId, env = process.env) {
     }
     tx.update(db.collection("users").doc(uid), {
       role: "user",
-      updatedAt: FieldValue5.serverTimestamp()
+      updatedAt: FieldValue6.serverTimestamp()
     });
     if (mentorSnap.exists) {
       tx.update(db.collection("mentors").doc(uid), {
         isActive: false,
         availableForAssignment: false,
-        updatedAt: FieldValue5.serverTimestamp()
+        updatedAt: FieldValue6.serverTimestamp()
       });
     }
     const logRef = db.collection("auditLogs").doc();
@@ -3569,7 +3636,7 @@ async function handleAdminDemoteMentor(request, requestId, env = process.env) {
       resourceType: "user",
       resourceId: uid,
       metadata: { reassignToMentorId },
-      createdAt: FieldValue5.serverTimestamp()
+      createdAt: FieldValue6.serverTimestamp()
     });
   });
   const assignedSnap = await db.collection("users").where("role", "==", "user").where("assignedMentorId", "==", uid).get();
@@ -3579,7 +3646,7 @@ async function handleAdminDemoteMentor(request, requestId, env = process.env) {
       db,
       studentUid: studentDoc.id,
       targetMentorId: reassignToMentorId ?? null,
-      challengeId: DEFAULT_CHALLENGE_ID4,
+      challengeId: DEFAULT_CHALLENGE_ID5,
       actorUid: caller.uid,
       actorEmail: caller.email
     });
@@ -3644,7 +3711,7 @@ async function handleAdminAllocateMentors(request, requestId, env = process.env)
         db,
         studentUid,
         targetMentorId: input.targetMentorId ?? null,
-        challengeId: DEFAULT_CHALLENGE_ID4,
+        challengeId: DEFAULT_CHALLENGE_ID5,
         actorUid: caller.uid,
         actorEmail: caller.email
       });
@@ -3715,7 +3782,7 @@ async function handleAdminAllocateMentors(request, requestId, env = process.env)
       db,
       studentUid: step.studentUid,
       targetMentorId: step.toMentorId,
-      challengeId: DEFAULT_CHALLENGE_ID4,
+      challengeId: DEFAULT_CHALLENGE_ID5,
       actorUid: caller.uid,
       actorEmail: caller.email
     });
@@ -3745,7 +3812,7 @@ async function handleAutoAssignMentor(request, requestId, env = process.env) {
   const result = await allocateStudentToLeastLoadedMentor({
     db,
     studentUid: caller.uid,
-    challengeId: DEFAULT_CHALLENGE_ID4,
+    challengeId: DEFAULT_CHALLENGE_ID5,
     actorUid: caller.uid,
     actorEmail: caller.email
   });
@@ -3789,7 +3856,7 @@ async function handler(req, res) {
   const path2 = parsedUrl.pathname;
   const method = (req.method || "GET").toUpperCase();
   let webResponse;
-  const isNodeRoute = path2.startsWith("/api/storage/") || path2.startsWith("/api/submissions/") || path2.startsWith("/api/reviews/") || path2.startsWith("/api/mentor/") || path2.startsWith("/api/admin/mentors") || path2 === "/api/onboarding/assign-mentor";
+  const isNodeRoute = path2.startsWith("/api/storage/") || path2.startsWith("/api/submissions/") || path2.startsWith("/api/goals/") || path2.startsWith("/api/reviews/") || path2.startsWith("/api/mentor/") || path2.startsWith("/api/admin/mentors") || path2 === "/api/onboarding/assign-mentor";
   if (isNodeRoute) {
     const startMs = Date.now();
     const requestId = crypto.randomUUID();
@@ -3817,6 +3884,9 @@ async function handler(req, res) {
       } else if (path2 === "/api/submissions/update" && method === "POST") {
         operation = "submission_update";
         webResponse = await handleUpdateSubmission(webRequest, requestId, process.env);
+      } else if (path2 === "/api/goals/sync-mentor" && method === "POST") {
+        operation = "goal_sync_mentor";
+        webResponse = await handleSyncGoalMentor(webRequest, requestId, process.env);
       } else if (path2 === "/api/reviews/submission" && method === "POST") {
         operation = "review_submission";
         webResponse = await handleReviewSubmission(webRequest, requestId, process.env);

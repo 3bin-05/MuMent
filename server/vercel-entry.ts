@@ -11,6 +11,7 @@ import {
   handleStorageDownloadUrl,
   handleStorageUploadUrl,
 } from "./storage-handlers";
+import { handleSyncGoalMentor } from "./goal-handlers";
 import { handleCreateSubmission, handleUpdateSubmission } from "./submission-handlers";
 import {
   handleMentorDetail,
@@ -77,6 +78,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const isNodeRoute =
     path.startsWith("/api/storage/") ||
     path.startsWith("/api/submissions/") ||
+    path.startsWith("/api/goals/") ||
     path.startsWith("/api/reviews/") ||
     path.startsWith("/api/mentor/") ||
     path.startsWith("/api/admin/mentors") ||
@@ -110,6 +112,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       } else if (path === "/api/submissions/update" && method === "POST") {
         operation = "submission_update";
         webResponse = await handleUpdateSubmission(webRequest, requestId, process.env);
+      } else if (path === "/api/goals/sync-mentor" && method === "POST") {
+        operation = "goal_sync_mentor";
+        webResponse = await handleSyncGoalMentor(webRequest, requestId, process.env);
       } else if (path === "/api/reviews/submission" && method === "POST") {
         operation = "review_submission";
         webResponse = await handleReviewSubmission(webRequest, requestId, process.env);
