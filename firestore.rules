@@ -290,21 +290,43 @@ service cloud.firestore {
 
     // -------------------------------------------------------------------------
     // evidence/{evidenceId}: Private media metadata owned by uploader/admins.
+    // Backblaze B2 records (`provider == 'backblaze-b2'`) are created, verified,
+    // and deleted ONLY by trusted Vercel serverless endpoints (Firebase Admin SDK).
+    // Students may only transition a verified B2 upload to `attached` with a submissionId.
+    // Legacy Cloudinary records remain supported for avatars & existing evidence.
     // -------------------------------------------------------------------------
     match /evidence/{evidenceId} {
       allow get: if signedIn() && (
         (resource != null && resource.data.ownerUid == request.auth.uid) || isAdmin()
       );
       allow list: if isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
+
       allow create: if isActiveUser()
         && request.resource.data.ownerUid == request.auth.uid
-        && request.resource.data.status in ['pending', 'validated'];
+        && request.resource.data.status in ['pending', 'validated']
+        && (!('provider' in request.resource.data) || request.resource.data.provider == 'cloudinary');
+
       allow update: if isActiveUser()
         && resource.data.ownerUid == request.auth.uid
-        && request.resource.data.ownerUid == resource.data.ownerUid;
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && (
+          (
+            resource.data.get('provider', 'cloudinary') == 'backblaze-b2'
+            && resource.data.status == 'validated'
+            && request.resource.data.status == 'attached'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['submissionId', 'status'])
+          )
+          ||
+          (
+            resource.data.get('provider', 'cloudinary') != 'backblaze-b2'
+            && request.resource.data.get('provider', 'cloudinary') != 'backblaze-b2'
+          )
+        );
+
       allow delete: if isActiveUser()
         && resource.data.ownerUid == request.auth.uid
-        && resource.data.status != 'attached';
+        && resource.data.status != 'attached'
+        && resource.data.get('provider', 'cloudinary') != 'backblaze-b2';
     }
 
     // -------------------------------------------------------------------------

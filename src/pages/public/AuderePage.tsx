@@ -19,10 +19,8 @@ import signinPanelAvif520 from "@/assets/optimized/signin-panel-mu-520.avif";
 import signinPanelAvif960 from "@/assets/optimized/signin-panel-mu-960.avif";
 import signinPanelWebp520 from "@/assets/optimized/signin-panel-mu-520.webp";
 import signinPanelWebp960 from "@/assets/optimized/signin-panel-mu-960.webp";
-import audereBuildingAvif540 from "@/assets/optimized/audere-beyond-building-540.avif";
-import audereBuildingAvif1060 from "@/assets/optimized/audere-beyond-building-1060.avif";
-import audereBuildingWebp540 from "@/assets/optimized/audere-beyond-building-540.webp";
-import audereBuildingWebp1060 from "@/assets/optimized/audere-beyond-building-1060.webp";
+import ibsCampusAvif from "@/assets/optimized/ibs-campus-680.avif";
+import ibsCampusWebp from "@/assets/ibs.webp";
 
 const WHY_PILLARS = [
   {
@@ -243,27 +241,26 @@ export function AuderePage() {
             <section className="border-b border-[#ECE8F2] bg-white p-5 md:p-8">
               <ScrollReveal delay={0.06}>
                 <div className="grid grid-cols-1 items-center overflow-hidden rounded-[14px] border border-[#EAE3F5] bg-white md:grid-cols-12">
-                  <div className="relative h-[200px] overflow-hidden bg-[#FAF8FE] sm:h-[230px] md:col-span-7 md:h-[240px]">
+                  <div className="relative h-[220px] overflow-hidden bg-[#F4EFFC] sm:h-[250px] md:col-span-6 md:h-[280px] lg:col-span-7">
                     <OptimizedPicture
-                      src={audereBuildingWebp1060}
-                      avifSrcSet={`${audereBuildingAvif540} 540w, ${audereBuildingAvif1060} 1060w`}
-                      webpSrcSet={`${audereBuildingWebp540} 540w, ${audereBuildingWebp1060} 1060w`}
+                      src={ibsCampusWebp}
+                      avifSrcSet={ibsCampusAvif}
                       sizes="(max-width: 767px) calc(100vw - 40px), 620px"
-                      width={1060}
-                      height={596}
+                      width={680}
+                      height={850}
                       loading="lazy"
                       decoding="async"
-                      alt="Minimalist 3D lavender-tinted modern office building"
+                      alt="IBS Software corporate campus building"
                       draggable={false}
-                      className="h-full w-full object-cover object-left select-none"
+                      className="h-full w-full object-cover object-[50%_58%] select-none transition-transform duration-500 ease-out hover:scale-[1.03]"
                     />
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-y-0 right-0 hidden w-16 bg-gradient-to-r from-transparent to-white md:block"
+                      className="pointer-events-none absolute inset-y-0 right-0 hidden w-12 bg-gradient-to-r from-transparent to-white/75 md:block"
                     />
                   </div>
 
-                  <div className="bg-white p-6 md:col-span-5 md:px-7 md:py-8">
+                  <div className="bg-white p-6 md:col-span-6 md:px-7 md:py-8 lg:col-span-5">
                     <h2 className="font-heading text-[26px] leading-[32px] font-bold tracking-[-0.025em] text-[#110D1B] sm:text-[30px] sm:leading-[36px]">
                       Beyond the 30 days
                     </h2>

@@ -154,7 +154,7 @@ export function InteractiveDailyCalendar() {
                 ease: "easeInOut",
               }
         }
-        className="relative aspect-square w-full max-w-[260px] select-none will-change-transform sm:max-w-[285px]"
+        className="relative aspect-square w-full max-w-[132px] select-none will-change-transform md:max-w-[260px] lg:max-w-[285px]"
       >
         <motion.div
           animate={celebrateControls}

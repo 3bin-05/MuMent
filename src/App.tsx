@@ -32,7 +32,7 @@ const RulesPage = lazyWithRetry(() =>
   import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.RulesPage }))
 );
 const FaqPage = lazyWithRetry(() =>
-  import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.FaqPage }))
+  import("@/pages/public/FaqPage").then((m) => ({ default: m.FaqPage }))
 );
 const PrivacyPage = lazyWithRetry(() =>
   import("@/pages/public/PublicInfoPages").then((m) => ({ default: m.PrivacyPage }))
@@ -168,9 +168,10 @@ export function App() {
             <OfflineBanner />
             <Suspense fallback={<RouteFallback />}>
               <Routes>
-                {/* Redesigned Home, AUDERE ’26 & Sign In Pages */}
+                {/* Redesigned Home, AUDERE ’26, FAQ & Sign In Pages */}
                 <Route path="/" element={<HomePage />} />
                 <Route path="/audere" element={<AuderePage />} />
+                <Route path="/faq" element={<FaqPage />} />
                 <Route path="/login" element={<AuthEntryPage mode="login" />} />
 
                 {/* Public Routes */}
@@ -178,7 +179,6 @@ export function App() {
                   <Route path="/about" element={<AboutPage />} />
                   <Route path="/how-it-works" element={<HowItWorksPage />} />
                   <Route path="/rules" element={<RulesPage />} />
-                  <Route path="/faq" element={<FaqPage />} />
                   <Route path="/privacy" element={<PrivacyPage />} />
                   <Route path="/terms" element={<TermsPage />} />
                   <Route path="/contact" element={<ContactPage />} />

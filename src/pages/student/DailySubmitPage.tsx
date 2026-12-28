@@ -3,11 +3,9 @@ import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
-  AlertTriangle,
   Check,
   CheckCircle2,
   Copy,
-  FileUp,
   Plus,
   Trash2,
 } from "lucide-react";
@@ -19,18 +17,18 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DeadlineCountdown } from "@/components/shared/DeadlineCountdown";
+import { EvidenceDropzone } from "@/components/shared/EvidenceDropzone";
 import { StatePanel } from "@/components/shared/StatePanel";
 import { getFirestoreDb } from "@/lib/firebase/firestore";
+import { useFileUpload } from "@/hooks/useFileUpload";
 import { useStudentDashboard } from "@/hooks/useStudentDashboard";
 import { useAppAuth } from "@/providers/AuthProvider";
 import { queryKeys } from "@/lib/queryKeys";
-import { uploadMediaToCloudinary } from "@/services/cloudinary.service";
 import {
   clearSubmissionDraft,
   loadSubmissionDraft,
   saveSubmissionDraft,
 } from "@/services/draftStorage";
-import { optimizeImageForUpload } from "@/services/imageOptimization";
 import { submitDailyActivity } from "@/services/submission.service";
 import { formatIstDateTime } from "@shared/challenge-time";
 import { parseHashtagInput, hasAllRequiredHashtags } from "@shared/validation/schemas";
@@ -52,11 +50,6 @@ export function DailySubmitPage() {
   const [declaredHashtagsText, setDeclaredHashtagsText] = useState("");
   const [tasks, setTasks] = useState<TaskDraft[]>([{ title: "", taskUrl: "", description: "" }]);
   const [additionalEvidenceUrl, setAdditionalEvidenceUrl] = useState("");
-  const [evidenceFileId, setEvidenceFileId] = useState<string | null>(null);
-  const [evidenceFilename, setEvidenceFilename] = useState<string | null>(null);
-  const [uploadingFile, setUploadingFile] = useState(false);
-  const [uploadWarning, setUploadWarning] = useState<string | null>(null);
-
   const [submitting, setSubmitting] = useState(false);
   const [copiedTags, setCopiedTags] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -70,6 +63,20 @@ export function DailySubmitPage() {
   const activeDaySubmission = data?.activeDaySubmission ?? null;
   const goal = data?.goal ?? null;
   const challenge = data?.challenge ?? null;
+
+  const fileUpload = useFileUpload({
+    getIdToken: getAccessToken,
+    category: "daily-task",
+    challengeId: challenge?.id,
+    dayId: activeWindow?.id,
+    submissionId:
+      data?.enrollmentId && activeWindow
+        ? `${data.enrollmentId}_day_${String(activeWindow.dayNumber).padStart(2, "0")}`
+        : undefined,
+    onSuccess: () => {
+      toast.success("Supporting evidence verified and stored privately on Backblaze B2.");
+    },
+  });
 
   useEffect(() => {
     if (!user?.id || !activeWindow?.id || activeDaySubmission) return;
@@ -227,39 +234,14 @@ export function DailySubmitPage() {
     }
   };
 
-  const handleEvidenceSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    const db = getFirestoreDb();
-    if (!file || !db || !user?.id) return;
-    setUploadWarning(null);
-    setUploadingFile(true);
-    try {
-      const processed = await optimizeImageForUpload(file, "submission_evidence");
-      const uploaded = await uploadMediaToCloudinary({
-        db,
-        uid: user.id,
-        enrollmentId: data.enrollmentId,
-        getIdToken: getAccessToken,
-        file: processed,
-        purpose: "submission_evidence",
-        challengeDayId: activeWindow.id,
-      });
-      setEvidenceFileId(uploaded.evidenceId);
-      setEvidenceFilename(uploaded.originalFilename);
-      toast.success("Supporting evidence uploaded privately to Cloudinary.");
-    } catch (err) {
-      setUploadWarning(
-        `${err instanceof Error ? err.message : "Upload failed."} Supporting evidence is optional—you may still submit your activity, µLearn task, and LinkedIn post.`
-      );
-    } finally {
-      setUploadingFile(false);
-    }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const db = getFirestoreDb();
     if (!db || !user || !challenge) return;
+    if (fileUpload.isBusy) {
+      setSubmitError("Please wait for your attachment upload and verification to finish.");
+      return;
+    }
     setSubmitError(null);
 
     const declaredHashtags = parseHashtagInput(declaredHashtagsText);
@@ -293,6 +275,7 @@ export function DailySubmitPage() {
         schedule: data.schedule,
         goalStatus: goal.verificationStatus,
         existingSubmissions: data.submissions,
+        attachment: fileUpload.attachment,
         studentDisplay: {
           studentName: user.fullName,
           studentEmail: user.email,
@@ -306,7 +289,7 @@ export function DailySubmitPage() {
           linkedinPostUrl: linkedinPostUrl.trim(),
           declaredHashtags,
           tasks: validTasks,
-          evidenceFileId,
+          evidenceFileId: fileUpload.attachment?.fileId ?? null,
           additionalEvidenceUrl: additionalEvidenceUrl.trim(),
         },
       });
@@ -542,32 +525,26 @@ export function DailySubmitPage() {
           <CardHeader>
             <CardTitle className="text-lg">4. Supporting Evidence (Optional)</CardTitle>
             <CardDescription>
-              Upload a screenshot/photo (auto-compressed WebP, max 1 MB) or PDF (max 2 MB) to
-              private Cloudinary storage, or provide an external link.
+              Upload a screenshot/photo (auto-compressed WebP) or PDF (max 300 KB) directly to
+              private Backblaze B2 storage, or provide an external link.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            {uploadWarning && (
-              <div className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#B45309]">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{uploadWarning}</span>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#E7E0F0] bg-white px-4 py-2 text-sm font-medium text-[#181322] hover:bg-[#F9F7FD]">
-                <FileUp className="h-4 w-4 text-[#6D28D9]" aria-hidden="true" />
-                {uploadingFile ? "Optimizing & uploading..." : "Attach screenshot or PDF"}
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,application/pdf"
-                  className="sr-only"
-                  disabled={uploadingFile}
-                  onChange={handleEvidenceSelect}
-                />
-              </label>
-              {evidenceFilename && <Badge variant="success">Attached: {evidenceFilename}</Badge>}
-            </div>
+            <EvidenceDropzone
+              state={fileUpload.state}
+              progress={fileUpload.progress}
+              loadedBytes={fileUpload.loadedBytes}
+              totalBytes={fileUpload.totalBytes}
+              error={fileUpload.error}
+              selectedFile={fileUpload.selectedFile}
+              previewUrl={fileUpload.previewUrl}
+              attachment={fileUpload.attachment}
+              isBusy={fileUpload.isBusy}
+              onSelectFile={(f) => void fileUpload.startUpload(f)}
+              onCancel={fileUpload.cancel}
+              onRetry={() => void fileUpload.retry()}
+              onRemove={() => void fileUpload.remove()}
+            />
 
             <div className="space-y-1.5">
               <Label htmlFor="sub-ev-link">Additional evidence link (Optional)</Label>
@@ -586,8 +563,12 @@ export function DailySubmitPage() {
           <p className="text-xs text-[#625B70]">
             Unsent drafts save locally; consistency counts only after Firestore server commit.
           </p>
-          <Button type="submit" size="lg" disabled={submitting || uploadingFile}>
-            {submitting ? "Committing submission..." : `Submit Day ${activeWindow.dayNumber}`}
+          <Button type="submit" size="lg" disabled={submitting || fileUpload.isBusy}>
+            {submitting
+              ? "Committing submission..."
+              : fileUpload.isBusy
+                ? "Uploading attachment..."
+                : `Submit Day ${activeWindow.dayNumber}`}
           </Button>
         </div>
       </form>

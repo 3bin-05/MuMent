@@ -48,8 +48,8 @@ export function HomePage() {
           isAuthenticated={isAuthenticated}
         />
 
-        <section id="gateway" className="mx-auto max-w-[1140px] px-4 pb-12 md:px-8">
-          <div className="border border-[#ECE8F2] bg-white">
+        <section id="gateway" className="mx-auto max-w-[1140px] px-0 pb-8 md:px-8 md:pb-12">
+          <div className="border-y border-[#ECE8F2] bg-white md:border-x">
             <HomeFeaturesBento />
             <HomeBeyondThirtyDays />
             <HomeRegistrationFooter

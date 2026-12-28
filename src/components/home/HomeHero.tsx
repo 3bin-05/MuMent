@@ -11,12 +11,12 @@ export function HomeHero({ programmeName, ctaPath, isAuthenticated }: HomeHeroPr
   return (
     <section
       id="challenge"
-      className="relative flex min-h-[calc(100dvh-4rem)] flex-col justify-between overflow-hidden bg-white"
+      className="relative flex flex-col justify-between overflow-hidden bg-white lg:min-h-[calc(100dvh-4rem)]"
     >
       {/* Wide, lower-profile 6-tier stepped pixel-pyramid backdrop */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 flex h-[78%] min-h-[500px] max-h-[575px] justify-center overflow-hidden [mask-image:linear-gradient(to_right,transparent_0%,black_5%,black_95%,transparent_100%)]"
+        className="pointer-events-none absolute inset-x-0 top-[140px] flex h-[280px] justify-center overflow-hidden [mask-image:linear-gradient(to_right,transparent_0%,black_5%,black_95%,transparent_100%)] lg:top-0 lg:h-[78%] lg:min-h-[500px] lg:max-h-[575px]"
       >
         <svg
           className="h-full w-full"
@@ -105,37 +105,37 @@ export function HomeHero({ programmeName, ctaPath, isAuthenticated }: HomeHeroPr
         </svg>
       </div>
 
-      <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 flex-col justify-between px-4 pt-6 pb-6 md:px-8 md:pt-8 md:pb-8">
-        <p className="text-center text-[15px] leading-[20px] font-bold tracking-[0.005em] text-[#110D1B] sm:text-[16px] sm:leading-[22px]">
+      <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 flex-col justify-between px-5 pt-5 pb-7 md:px-8 md:pt-8 md:pb-8">
+        <p className="text-center text-[13.5px] leading-[18px] font-bold tracking-[0.005em] text-[#110D1B] sm:text-[15px] lg:text-[16px] lg:leading-[22px]">
           {programmeName} • µLearn SBC
         </p>
 
-        <div className="grid flex-1 grid-cols-1 items-center gap-y-7 pt-4 pb-2 lg:grid-cols-[1fr_auto_1fr] lg:grid-rows-[1fr_auto] lg:gap-x-10 lg:gap-y-4 xl:gap-x-14">
-          {/* Left column: pushed down near bottom baseline alongside CTA */}
-          <div className="order-3 flex w-full flex-col gap-3 text-left sm:max-w-md lg:order-none lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:w-[305px] lg:max-w-none lg:self-end lg:justify-self-start lg:pb-2 xl:pb-3">
-            <h1 className="font-heading text-balance text-[31px] leading-[37px] font-bold tracking-[-0.03em] text-[#110D1B] sm:text-[35px] sm:leading-[41px]">
+        <div className="grid flex-1 grid-cols-1 items-center gap-y-4 pt-3 pb-1 lg:grid-cols-[1fr_auto_1fr] lg:grid-rows-[1fr_auto] lg:gap-x-10 lg:gap-y-4 xl:gap-x-14">
+          {/* Headline & intro: centered top on mobile, bottom-left on desktop */}
+          <div className="order-1 mx-auto flex w-full max-w-[340px] flex-col gap-2.5 text-center sm:max-w-md lg:order-none lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:mx-0 lg:w-[305px] lg:max-w-none lg:self-end lg:justify-self-start lg:gap-3 lg:pb-2 lg:text-left xl:pb-3">
+            <h1 className="font-heading text-balance text-[34px] leading-[38px] font-extrabold tracking-[-0.035em] text-[#110D1B] sm:text-[38px] sm:leading-[42px] lg:text-[35px] lg:leading-[41px] lg:font-bold lg:tracking-[-0.03em]">
               30 Days of
               <br />
               Consistency,
               <br />
-              One Goal at a Time
+              <span className="text-[#6D28D9] lg:text-[#110D1B]">One Goal at a Time</span>
             </h1>
-            <p className="text-[15.5px] leading-[22px] font-normal text-[#4A4358] sm:text-[16px] sm:leading-[23px]">
+            <p className="text-[14.5px] leading-[21px] font-normal text-[#4A4358] sm:text-[15.5px] lg:text-[16px] lg:leading-[23px]">
               Set your personal goal, complete a daily µLearn task, and document your progress
-              throughout the µMENT challenge.
+              <span className="hidden lg:inline"> throughout the µMENT challenge</span>.
             </p>
           </div>
 
           {/* Center column: Interactive glossy 3D µ centerpiece */}
-          <div className="order-1 flex -translate-y-4 items-center justify-center sm:-translate-y-6 lg:order-none lg:col-start-2 lg:row-start-1 lg:mt-0 lg:-translate-y-10 lg:self-center lg:justify-self-center">
+          <div className="order-2 flex items-center justify-center py-1 lg:order-none lg:col-start-2 lg:row-start-1 lg:mt-0 lg:-translate-y-10 lg:self-center lg:justify-self-center lg:py-0">
             <InteractiveHeroMu />
           </div>
 
-          {/* Bottom-center CTA pill positioned lower beneath the taller pyramid */}
-          <div className="order-2 flex justify-center lg:order-none lg:col-start-2 lg:row-start-2 lg:pt-12 xl:pt-16">
+          {/* CTA button: full-width dark pill on mobile, bottom-center pill on desktop */}
+          <div className="order-3 flex flex-col items-center gap-2.5 lg:order-none lg:col-start-2 lg:row-start-2 lg:pt-12 xl:pt-16">
             <Link
               to={ctaPath}
-              className="group inline-flex items-center justify-center gap-2 rounded-[12px] bg-[#110D1B] px-8 py-4 text-[15px] leading-[20px] font-semibold text-white transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#6D28D9] hover:shadow-[0_12px_24px_-10px_rgba(109,40,217,0.5)] active:translate-y-0 active:scale-[0.97]"
+              className="group inline-flex w-full max-w-[360px] items-center justify-center gap-2 rounded-[12px] bg-[#110D1B] px-8 py-3.5 text-[15px] leading-[20px] font-semibold text-white transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#6D28D9] hover:shadow-[0_12px_24px_-10px_rgba(109,40,217,0.5)] active:translate-y-0 active:scale-[0.97] lg:w-auto lg:max-w-none lg:py-4"
             >
               <span>{isAuthenticated ? "Dashboard" : "Start Your Journey"}</span>
               <span
@@ -145,14 +145,17 @@ export function HomeHero({ programmeName, ctaPath, isAuthenticated }: HomeHeroPr
                 →
               </span>
             </Link>
+            <p className="text-center text-[12.5px] leading-[18px] text-[#4A4358] lg:hidden">
+              Track streaks, submissions and challenge completion.
+            </p>
           </div>
 
-          {/* Right column: pushed down near bottom baseline alongside CTA */}
-          <div className="order-4 flex w-full flex-col gap-3 text-left sm:max-w-md lg:order-none lg:col-start-3 lg:row-span-2 lg:row-start-1 lg:w-[290px] lg:max-w-none lg:self-end lg:justify-self-end lg:pb-2 xl:pb-3">
-            <h2 className="font-heading text-[31px] leading-[37px] font-bold tracking-[-0.03em] text-[#110D1B] sm:text-[35px] sm:leading-[41px]">
+          {/* Right column: desktop baseline feature summary */}
+          <div className="hidden lg:col-start-3 lg:row-span-2 lg:row-start-1 lg:flex lg:w-[290px] lg:flex-col lg:gap-3 lg:self-end lg:justify-self-end lg:pb-2 lg:text-left xl:pb-3">
+            <h2 className="font-heading text-[35px] leading-[41px] font-bold tracking-[-0.03em] text-[#110D1B]">
               Daily Progress
             </h2>
-            <p className="text-[15.5px] leading-[22px] font-normal text-[#4A4358] sm:text-[16px] sm:leading-[23px]">
+            <p className="text-[16px] leading-[23px] font-normal text-[#4A4358]">
               Track streaks, submissions, and challenge completion in one focused platform.
             </p>
           </div>

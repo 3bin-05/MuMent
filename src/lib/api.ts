@@ -95,7 +95,7 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
     throw new ApiClientError(
       response.status,
       errObj?.code || `HTTP_${response.status}`,
-      errObj?.message || "Request failed. Please try again.",
+      errObj?.message || `Request failed (HTTP ${response.status}). Please try again.`,
       errObj?.correlationId ?? response.headers.get("X-Correlation-Id"),
       errObj?.details ?? null
     );

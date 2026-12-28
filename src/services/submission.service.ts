@@ -19,6 +19,7 @@ import { evaluateParticipantConsistency } from "@shared/eligibility";
 import { PRIMARY_CHALLENGE_ID } from "@/services/challenge.service";
 import type { StudentDisplaySnapshot } from "@/services/progress.service";
 import type {
+  AttachmentSummary,
   ChallengeDaySchedule,
   ChallengeSummary,
   ReviewChecklist,
@@ -56,6 +57,8 @@ export interface DailySubmissionDoc {
   declaredHashtags: string[];
   muLearnTasks: SubmissionTaskRecord[];
   evidenceIds: string[];
+  /** Compact embedded attachment metadata (zero extra evidence doc reads). Never stores signed URLs. */
+  attachments: AttachmentSummary[];
   additionalEvidenceUrl: string | null;
   status: SubmissionVerificationStatus;
   reviewerUid: string | null;
@@ -93,6 +96,7 @@ export function mapSubmissionDoc(
 ): DailySubmissionDoc {
   const rawTasks = Array.isArray(d["muLearnTasks"]) ? d["muLearnTasks"] : [];
   const rawRevs = Array.isArray(d["revisions"]) ? d["revisions"] : [];
+  const rawAttachments = Array.isArray(d["attachments"]) ? d["attachments"] : [];
 
   return {
     id,
@@ -116,6 +120,31 @@ export function mapSubmissionDoc(
       };
     }),
     evidenceIds: Array.isArray(d["evidenceIds"]) ? d["evidenceIds"].map(String) : [],
+    attachments: rawAttachments
+      .filter((a) => a && typeof a === "object")
+      .map((a): AttachmentSummary => {
+        const obj = a as Record<string, unknown>;
+        const rawStatus = obj["status"];
+        const status: AttachmentSummary["status"] =
+          rawStatus === "attached" ||
+          rawStatus === "validated" ||
+          rawStatus === "pending" ||
+          rawStatus === "rejected" ||
+          rawStatus === "deleted"
+            ? rawStatus
+            : "validated";
+        return {
+          fileId: String(obj["fileId"] ?? ""),
+          provider: obj["provider"] === "backblaze-b2" ? "backblaze-b2" : "cloudinary",
+          objectKey: typeof obj["objectKey"] === "string" ? obj["objectKey"] : null,
+          fileName: String(obj["fileName"] ?? "attachment"),
+          contentType: String(obj["contentType"] ?? "application/octet-stream"),
+          size: Number(obj["size"] ?? 0),
+          status,
+          uploadedAt: toIso(obj["uploadedAt"]),
+        };
+      })
+      .filter((a) => a.fileId.length > 0),
     additionalEvidenceUrl:
       typeof d["additionalEvidenceUrl"] === "string" ? d["additionalEvidenceUrl"] : null,
     status: (d["status"] as SubmissionVerificationStatus) ?? "pending_review",
@@ -198,6 +227,7 @@ export async function submitDailyActivity(params: {
   input: unknown;
   existingSubmissions?: DailySubmissionDoc[];
   studentDisplay?: StudentDisplaySnapshot;
+  attachment?: AttachmentSummary | null;
 }): Promise<DailySubmissionDoc> {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
     throw new Error(
@@ -292,14 +322,35 @@ export async function submitDailyActivity(params: {
         throw new Error("Referenced supporting evidence was not found.");
       }
       const evData = evSnap.data() as Record<string, unknown>;
-      if (evData["ownerUid"] !== params.uid || evData["status"] === "deleted") {
-        throw new Error("Supporting evidence ownership could not be verified.");
+      if (
+        evData["ownerUid"] !== params.uid ||
+        evData["status"] === "deleted" ||
+        evData["status"] === "rejected" ||
+        evData["status"] === "pending"
+      ) {
+        throw new Error("Supporting evidence must be verified and owned by your account.");
       }
       tx.update(evRef, {
         submissionId,
         status: "attached",
       });
     }
+
+    const embeddedAttachments: AttachmentSummary[] =
+      params.attachment && data.evidenceFileId === params.attachment.fileId
+        ? [
+            {
+              fileId: params.attachment.fileId,
+              provider: params.attachment.provider,
+              objectKey: params.attachment.objectKey ?? null,
+              fileName: params.attachment.fileName,
+              contentType: params.attachment.contentType,
+              size: params.attachment.size,
+              status: "attached",
+              uploadedAt: params.attachment.uploadedAt,
+            },
+          ]
+        : [];
 
     tx.set(subRef, {
       id: submissionId,
@@ -315,6 +366,7 @@ export async function submitDailyActivity(params: {
       hashtags: data.declaredHashtags,
       muLearnTasks: tasks,
       evidenceIds: data.evidenceFileId ? [data.evidenceFileId] : [],
+      attachments: embeddedAttachments,
       additionalEvidenceUrl: data.additionalEvidenceUrl || null,
       status: "pending_review",
       reviewerUid: null,

@@ -8,7 +8,6 @@ import {
   ArrowRight,
   CheckCircle2,
   ExternalLink,
-  FileDown,
   XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -26,6 +25,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { AttachmentPreview } from "@/components/shared/AttachmentPreview";
 import { StatePanel } from "@/components/shared/StatePanel";
 import { VerificationStatusBadge } from "@/components/shared/StatusBadge";
 import { getFirestoreDb } from "@/lib/firebase/firestore";
@@ -38,7 +38,6 @@ import {
   fetchAdminSubmissionsQueue,
   reviewAdminSubmission,
 } from "@/services/admin.service";
-import { authorizePrivateEvidenceDownload } from "@/services/cloudinary.service";
 import { REJECTION_REASON_TEMPLATES } from "@shared/constants/programme";
 import { formatIstDateTime } from "@shared/challenge-time";
 import type { ReviewChecklist } from "@shared/types/domain";
@@ -214,18 +213,6 @@ export function AdminSubmissionDetailPage() {
       setRemarks(data.submission.reviewerRemarks ?? "");
     }
   }, [data?.submission]);
-
-  const handleOpenEvidence = async (evidenceId: string) => {
-    try {
-      const res = await authorizePrivateEvidenceDownload({
-        getIdToken: getAccessToken,
-        evidenceId,
-      });
-      window.open(res.downloadUrl, "_blank", "noopener,noreferrer");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Evidence access authorization failed.");
-    }
-  };
 
   const submitDecision = async (decision: "verified" | "rejected") => {
     const db = getFirestoreDb();
@@ -439,20 +426,17 @@ export function AdminSubmissionDetailPage() {
             {evidence.length > 0 && (
               <div className="space-y-2 border-t border-[#E7E0F0] pt-3">
                 <p className="text-xs font-semibold text-[#181322]">
-                  Supporting Evidence (Private Cloudinary)
+                  Supporting Evidence (Private Storage)
                 </p>
-                {evidence.map((ev) => (
-                  <Button
-                    key={ev.id}
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void handleOpenEvidence(ev.id)}
-                  >
-                    <FileDown className="h-4 w-4" aria-hidden="true" />
-                    Inspect {ev.originalFilename} ({Math.round(ev.bytes / 1024)} KB)
-                  </Button>
-                ))}
+                <div className="space-y-2">
+                  {evidence.map((ev) => (
+                    <AttachmentPreview
+                      key={ev.id}
+                      item={ev}
+                      getAccessToken={getAccessToken}
+                    />
+                  ))}
+                </div>
               </div>
             )}
             {submission.additionalEvidenceUrl && (

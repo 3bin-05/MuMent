@@ -116,3 +116,16 @@ export interface ReviewChecklist {
   evidenceRelevant: boolean;
   appearsGenuine: boolean;
 }
+
+export type StorageProvider = "backblaze-b2" | "cloudinary";
+
+export interface AttachmentSummary {
+  fileId: string;
+  provider: StorageProvider;
+  objectKey?: string | null;
+  fileName: string;
+  contentType: string;
+  size: number;
+  status: "pending" | "validated" | "attached" | "rejected" | "deleted";
+  uploadedAt: string;
+}

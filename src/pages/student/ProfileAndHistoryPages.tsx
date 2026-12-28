@@ -9,7 +9,6 @@ import {
   ChevronDown,
   ChevronUp,
   ExternalLink,
-  FileDown,
   Pencil,
   Target,
 } from "lucide-react";
@@ -24,6 +23,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Avatar, AvatarFallback, AvatarImage, getInitials } from "@/components/ui/avatar";
+import {
+  AttachmentPreview,
+  type UnifiedAttachmentItem,
+} from "@/components/shared/AttachmentPreview";
 import { StatePanel } from "@/components/shared/StatePanel";
 import {
   DayStatusBadge,
@@ -40,7 +43,6 @@ import { getFirestoreDb } from "@/lib/firebase/firestore";
 import { QUERY_STALE_TIMES, queryKeys } from "@/lib/queryKeys";
 import { useStudentDashboard } from "@/hooks/useStudentDashboard";
 import { useAppAuth } from "@/providers/AuthProvider";
-import { authorizePrivateEvidenceDownload } from "@/services/cloudinary.service";
 import {
   editDailySubmissionInWindow,
   fetchSubmissionDetail,
@@ -385,19 +387,35 @@ export function SubmissionDetailPage() {
       const cached = dash.data?.submissions.find((s) => s.id === id);
       const detail = cached ?? (await fetchSubmissionDetail(db, id));
       if (!detail) throw new Error("Submission not found.");
-      const evDocs = await Promise.all(
-        detail.evidenceIds.map((eid) => getDoc(doc(db, "evidence", eid)))
-      );
-      const evidence = evDocs
-        .filter((e) => e.exists())
-        .map((e) => {
-          const raw = e.data() as Record<string, unknown>;
-          return {
-            id: e.id,
-            originalFilename: String(raw["originalFilename"] ?? "evidence"),
-            bytes: Number(raw["bytes"] ?? 0),
-          };
-        });
+      // Prefer embedded compact attachment metadata (0 extra evidence reads for B2 submissions)
+      let evidence: UnifiedAttachmentItem[];
+      if (detail.attachments.length > 0) {
+        evidence = detail.attachments.map((att) => ({
+          id: att.fileId,
+          provider: att.provider,
+          originalFilename: att.fileName,
+          contentType: att.contentType,
+          bytes: att.size,
+        }));
+      } else {
+        const evDocs = await Promise.all(
+          detail.evidenceIds.map((eid) => getDoc(doc(db, "evidence", eid)))
+        );
+        evidence = evDocs
+          .filter((e) => e.exists())
+          .map((e) => {
+            const raw = e.data() as Record<string, unknown>;
+            return {
+              id: e.id,
+              provider: raw["provider"] === "backblaze-b2" ? "backblaze-b2" : "cloudinary",
+              originalFilename: String(raw["fileName"] ?? raw["originalFilename"] ?? "evidence"),
+              contentType:
+                typeof raw["contentType"] === "string" ? raw["contentType"] : undefined,
+              format: typeof raw["format"] === "string" ? raw["format"] : undefined,
+              bytes: Number(raw["size"] ?? raw["bytes"] ?? 0),
+            };
+          });
+      }
       return { detail, evidence };
     },
     enabled: Boolean(id && user?.id),
@@ -437,18 +455,6 @@ export function SubmissionDetailPage() {
   const canEdit = Boolean(
     daySchedule && isWindowOpen(daySchedule, Date.now()) && detail.status !== "verified"
   );
-
-  const handleOpenEvidence = async (evidenceId: string) => {
-    try {
-      const res = await authorizePrivateEvidenceDownload({
-        getIdToken: getAccessToken,
-        evidenceId,
-      });
-      window.open(res.downloadUrl, "_blank", "noopener,noreferrer");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not authorize evidence access.");
-    }
-  };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -657,20 +663,15 @@ export function SubmissionDetailPage() {
               {evidence.length > 0 && (
                 <div>
                   <p className="text-xs font-semibold text-[#181322]">
-                    Attached Private Evidence (Cloudinary)
+                    Attached Private Evidence
                   </p>
-                  <div className="mt-1.5 space-y-1.5">
+                  <div className="mt-1.5 space-y-2">
                     {evidence.map((ev) => (
-                      <Button
+                      <AttachmentPreview
                         key={ev.id}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => void handleOpenEvidence(ev.id)}
-                      >
-                        <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
-                        Open {ev.originalFilename} ({Math.round(ev.bytes / 1024)} KB)
-                      </Button>
+                        item={ev}
+                        getAccessToken={getAccessToken}
+                      />
                     ))}
                   </div>
                 </div>

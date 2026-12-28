@@ -77,10 +77,17 @@ export const DEFAULT_REQUIRED_HASHTAGS = ["#uMENT", "#uLearnSBC", "#AUDERE26"] a
 export const APPROVED_LINKEDIN_HOSTS = ["linkedin.com", "www.linkedin.com", "in.linkedin.com"] as const;
 
 export const FILE_UPLOAD_LIMITS = {
-  PROFILE_AVATAR_MAX_BYTES: 500 * 1024, // 500 KB
-  EVIDENCE_IMAGE_TARGET_BYTES: 300 * 1024, // 300 KB
-  EVIDENCE_IMAGE_MAX_BYTES: 1024 * 1024, // 1 MB
-  EVIDENCE_PDF_MAX_BYTES: 2 * 1024 * 1024, // 2 MB
+  PROFILE_AVATAR_MAX_BYTES: 500 * 1024, // 500 KB (Cloudinary)
+  EVIDENCE_IMAGE_TARGET_BYTES: 240 * 1024, // 240 KB (150-250 KB screenshot target)
+  EVIDENCE_IMAGE_MAX_BYTES: 1024 * 1024, // 1 MB (legacy Cloudinary)
+  EVIDENCE_PDF_MAX_BYTES: 2 * 1024 * 1024, // 2 MB (legacy Cloudinary)
+  MAX_FILES_PER_SUBMISSION: 1,
+} as const;
+
+export const B2_UPLOAD_LIMITS = {
+  IMAGE_TARGET_BYTES: 220 * 1024, // 220 KB compression target so images fit comfortably under 300 KB
+  IMAGE_MAX_BYTES: 300 * 1024, // 300 KB (Backblaze B2 per-file cap)
+  PDF_MAX_BYTES: 300 * 1024, // 300 KB (Backblaze B2 per-file cap)
   MAX_FILES_PER_SUBMISSION: 1,
 } as const;
 

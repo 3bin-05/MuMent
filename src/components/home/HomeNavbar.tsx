@@ -86,9 +86,10 @@ export function HomeNavbar({ isAuthenticated, portalPath }: HomeNavbarProps) {
         label: "FAQ",
         ariaLabel: "Frequently asked questions",
         link: "/faq",
+        isActive: pathname === "/faq",
       },
     ],
-    [activeSection, scrollToSection]
+    [activeSection, pathname, scrollToSection]
   );
 
   const mobileQuickLinks = useMemo(
@@ -150,9 +151,23 @@ export function HomeNavbar({ isAuthenticated, portalPath }: HomeNavbarProps) {
             })}
             <Link
               to="/faq"
-              className="relative rounded-[7px] px-3.5 py-1.5 text-[12px] leading-[16px] font-semibold tracking-[0.01em] text-[#625B70] transition-colors duration-150 hover:text-[#181322] active:scale-[0.97]"
+              className={`relative rounded-[7px] px-3.5 py-1.5 text-[12px] leading-[16px] font-semibold tracking-[0.01em] transition-colors duration-150 active:scale-[0.97] ${
+                pathname === "/faq" ? "text-[#6D28D9]" : "text-[#625B70] hover:text-[#181322]"
+              }`}
             >
-              FAQ
+              {pathname === "/faq" && (
+                <motion.span
+                  layoutId="home-nav-active-pill"
+                  transition={
+                    prefersReducedMotion
+                      ? { duration: 0 }
+                      : { type: "spring", stiffness: 420, damping: 34 }
+                  }
+                  className="absolute inset-0 rounded-[7px] bg-white shadow-xs"
+                  aria-hidden="true"
+                />
+              )}
+              <span className="relative z-10">FAQ</span>
             </Link>
           </nav>
         </LayoutGroup>
@@ -172,7 +187,13 @@ export function HomeNavbar({ isAuthenticated, portalPath }: HomeNavbarProps) {
           </Link>
         </div>
 
-        <div className="justify-self-end md:hidden">
+        <div className="flex items-center justify-self-end gap-2.5 md:hidden">
+          <Link
+            to={ctaPath}
+            className="inline-flex h-9 items-center justify-center rounded-[10px] bg-[#110D1B] px-4 text-[13px] leading-[16px] font-semibold text-white transition-colors hover:bg-[#6D28D9] active:scale-[0.97]"
+          >
+            {isAuthenticated ? "Dashboard" : "Log in"}
+          </Link>
           <StaggeredMenu
             position="right"
             colors={["#F3EEFC", "#DDD6FE", "#6D28D9"]}

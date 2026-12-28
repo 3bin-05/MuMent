@@ -4,7 +4,13 @@ import path from "node:path";
 const FORBIDDEN_PATTERNS = [
   "CLOUDINARY_API_SECRET",
   "FIREBASE_PRIVATE_KEY",
+  "FIREBASE_CLIENT_EMAIL",
   "BEGIN PRIVATE KEY",
+  "B2_APPLICATION_KEY",
+  "B2_KEY_ID",
+  "firebase-admin",
+  "@aws-sdk/client-s3",
+  "s3-request-presigner",
   "TURSO_AUTH_TOKEN",
   "TURSO_DATABASE_URL",
   "WORKOS_API_KEY",

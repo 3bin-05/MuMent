@@ -846,7 +846,9 @@ export async function fetchAdminSubmissionDetail(
           limit(10)
         )
       ),
-      Promise.all(submission.evidenceIds.map((eid) => getDoc(doc(db, "evidence", eid)))),
+      submission.attachments.length > 0
+        ? Promise.resolve([])
+        : Promise.all(submission.evidenceIds.map((eid) => getDoc(doc(db, "evidence", eid)))),
     ]);
 
   const p = profileSnap.exists() ? (profileSnap.data() as Record<string, unknown>) : null;
@@ -858,18 +860,34 @@ export async function fetchAdminSubmissionDetail(
     mapSubmissionDoc(d.id, d.data() as Record<string, unknown>)
   );
 
-  const evidence = evSnaps
-    .filter((e) => e.exists())
-    .map((e) => {
-      const raw = e.data() as Record<string, unknown>;
-      return {
-        id: e.id,
-        originalFilename: String(raw["originalFilename"] ?? "evidence"),
-        format: String(raw["format"] ?? ""),
-        bytes: Number(raw["bytes"] ?? 0),
-        deliveryType: String(raw["deliveryType"] ?? "authenticated"),
-      };
-    });
+  const evidence =
+    submission.attachments.length > 0
+      ? submission.attachments.map((att) => ({
+          id: att.fileId,
+          provider: att.provider,
+          originalFilename: att.fileName,
+          contentType: att.contentType,
+          format: att.contentType === "application/pdf" ? "pdf" : "",
+          bytes: att.size,
+          deliveryType: "authenticated",
+        }))
+      : evSnaps
+          .filter((e) => e.exists())
+          .map((e) => {
+            const raw = e.data() as Record<string, unknown>;
+            return {
+              id: e.id,
+              provider: (raw["provider"] === "backblaze-b2"
+                ? "backblaze-b2"
+                : "cloudinary") as "backblaze-b2" | "cloudinary",
+              originalFilename: String(raw["fileName"] ?? raw["originalFilename"] ?? "evidence"),
+              contentType:
+                typeof raw["contentType"] === "string" ? raw["contentType"] : undefined,
+              format: String(raw["format"] ?? ""),
+              bytes: Number(raw["size"] ?? raw["bytes"] ?? 0),
+              deliveryType: String(raw["deliveryType"] ?? "authenticated"),
+            };
+          });
 
   const nextPendingSubmissionId =
     nextPendingSnap.docs.find((d) => d.id !== submission.id)?.id ?? null;
