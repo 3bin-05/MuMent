@@ -8,6 +8,7 @@
     "dev": "vite",
     "dev:worker": "wrangler dev",
     "build": "vite build",
+    "build:api": "node scripts/build-api.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "lint": "eslint .",

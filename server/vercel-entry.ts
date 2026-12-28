@@ -3,22 +3,22 @@ import { handleApiRequest } from "../worker/index";
 import { errorResponse, jsonResponse } from "../worker/lib/errors";
 import { logOperation } from "../worker/lib/logger";
 import type { Env } from "../worker/types";
-import { isBackblazeConfigured } from "../server/backblaze";
-import { isFirebaseAdminConfigured } from "../server/firebase-admin";
+import { isBackblazeConfigured } from "./backblaze";
+import { isFirebaseAdminConfigured } from "./firebase-admin";
 import {
   handleStorageCompleteUpload,
   handleStorageDeleteFile,
   handleStorageDownloadUrl,
   handleStorageUploadUrl,
-} from "../server/storage-handlers";
-import { handleCreateSubmission, handleUpdateSubmission } from "../server/submission-handlers";
+} from "./storage-handlers";
+import { handleCreateSubmission, handleUpdateSubmission } from "./submission-handlers";
 import {
   handleMentorDetail,
   handleMentorQueue,
   handleMentorSummary,
   handleReviewGoal,
   handleReviewSubmission,
-} from "../server/review-handlers";
+} from "./review-handlers";
 import {
   handleAdminAllocateMentors,
   handleAdminDemoteMentor,
@@ -28,7 +28,7 @@ import {
   handleAdminSearchMentorCandidates,
   handleAdminUpdateMentor,
   handleAutoAssignMentor,
-} from "../server/mentor-admin-handlers";
+} from "./mentor-admin-handlers";
 
 async function readNodeRequestBody(req: IncomingMessage): Promise<Buffer | undefined> {
   const method = (req.method ?? "GET").toUpperCase();
